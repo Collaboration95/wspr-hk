@@ -101,3 +101,9 @@ export function glossProblem(words: string): string {
   if (/வலி|ನೋವು|pain/.test(w)) return 'pain';
   return 'not feeling well';
 }
+
+/** The problem clause from a reply: what follows "ஆனா"/"ಆದ್ರೆ" ("taken, but a bit dizzy" → "a bit dizzy"). */
+export function problemClause(words: string): string {
+  const parts = words.split(/\s*(?:ஆனா|ஆனால்|ಆದ್ರೆ|ಆದರೆ|but)\s+/);
+  return (parts.length > 1 ? parts[parts.length - 1] : words).replace(/[.?!]+$/, '');
+}

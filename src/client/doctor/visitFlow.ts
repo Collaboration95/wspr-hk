@@ -26,8 +26,7 @@ export async function startVisit(source: Source) {
   st.startListening(source);
   const live = () => e === currentEpoch() && useStore.getState().phase === 'listening';
   const opts = {
-    lang: 'ta' as const,
-    demoLang: st.lang,
+    lang: st.lang,
     onLevel: (l: number) => setLevel('doctor', l),
     onWords: (w: Utterance['words']) => live() && useStore.getState().setWords(w),
     onError: (m: string) => live() && useStore.getState().setDoctorError(m),
@@ -76,8 +75,7 @@ export function startFix() {
   const st = useStore.getState();
   st.setFixing(true);
   fixCap = captureMic({
-    lang: 'ta',
-    demoLang: st.lang,
+    lang: st.lang,
     onLevel: (l) => setLevel('doctor', l),
     onError: (m) => useStore.getState().setDoctorError(m),
   });

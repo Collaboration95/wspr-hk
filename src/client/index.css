@@ -568,3 +568,36 @@ button {
     animation: none;
   }
 }
+
+/* mascot states: listening mouth bars breathe, thinking dots pulse */
+@keyframes mbar {
+  50% {
+    transform: scaleY(0.45);
+  }
+}
+.mascot-listening .mbar {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mbar 0.7s ease-in-out infinite;
+}
+.mascot-listening .mbar:nth-of-type(2n) {
+  animation-delay: -0.25s;
+}
+.mascot-listening .mbar:nth-of-type(3n) {
+  animation-delay: -0.45s;
+}
+.mascot-thinking .mdot {
+  animation: pulseDot 1s ease-in-out infinite;
+}
+.mascot-thinking .mdot:nth-of-type(2) {
+  animation-delay: 0.2s;
+}
+.mascot-thinking .mdot:nth-of-type(3) {
+  animation-delay: 0.4s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot-listening .mbar,
+  .mascot-thinking .mdot {
+    animation: none;
+  }
+}

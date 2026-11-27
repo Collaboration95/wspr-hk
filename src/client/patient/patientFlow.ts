@@ -2,7 +2,7 @@
 import type { DoseEvent, Utterance } from '../../shared/types';
 import { stopAll } from '../components/audio';
 import { answer, classifyReply, type ReplyResult } from '../components/brainBridge';
-import { clipId, glossProblem, patientFor } from '../components/demoData';
+import { clipId, glossProblem, patientFor, problemClause } from '../components/demoData';
 import { strings } from '../components/i18n';
 import { setLevel } from '../components/levelBus';
 import { captureClip, captureMic, type CaptureHandle } from '../components/voiceBridge';
@@ -22,8 +22,7 @@ async function record(kind: 'question' | 'reply', source: Source): Promise<Utter
   const e = currentEpoch();
   st.setPatientRec({ kind, source, startedAt: performance.now() });
   const opts = {
-    lang: 'ta' as const,
-    demoLang: st.lang,
+    lang: st.lang,
     onLevel: (l: number) => setLevel('patient', l),
     onWords: (w: Utterance['words']) => e === currentEpoch() && useStore.getState().setPatientWords(w),
   };
@@ -107,7 +106,7 @@ function resolveDose(dose: DoseEvent, r: ReplyResult, utt: Utterance | null) {
     s.addFlag({
       patientId: pt.id,
       patientName: pt.name,
-      words,
+      words: problemClause(words),
       gloss: glossProblem(words),
       audioUrl: utt?.audioUrl,
       audioStart: utt?.audioStart,

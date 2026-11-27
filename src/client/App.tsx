@@ -27,7 +27,7 @@ function Header() {
   const setLang = useStore((s) => s.setLang);
   const reset = useStore((s) => s.reset);
   return (
-    <header className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center gap-x-6 gap-y-3 px-6 pt-5">
+    <header className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center gap-x-6 gap-y-3 px-6 pt-5">
       <div className="flex items-center gap-2">
         <Mascot state="idle" size={40} />
         <span className="font-serif text-[32px] font-medium leading-none tracking-[-0.01em]">Sollu</span>
@@ -66,7 +66,8 @@ function Header() {
 
 /** Scale the 300 × 630 design-size phones to the window height. */
 function usePhoneZoom() {
-  const calc = () => Math.max(0.8, Math.min(1.3, (window.innerHeight - 190) / 630));
+  const calc = () =>
+    Math.max(0.75, Math.min(1.3, (window.innerHeight - 190) / 630, window.innerWidth >= 1100 ? (window.innerWidth - 2 * 200 - 4 * 24 - 48) / 600 : 2));
   const [z, setZ] = useState(calc);
   useEffect(() => {
     const on = () => setZ(calc());
@@ -100,7 +101,7 @@ export default function App() {
   return (
     <div className="flex min-h-screen flex-col bg-board">
       <Header />
-      <main className="mx-auto flex w-full max-w-[1180px] flex-1 flex-wrap items-start justify-center gap-x-8 gap-y-8 px-6 pb-8 pt-4">
+      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-wrap items-start justify-center gap-x-6 gap-y-8 px-6 pb-8 pt-4">
         <div className="order-1 flex self-center pt-6 xl:pt-0">
           <PatientSpeaker />
         </div>

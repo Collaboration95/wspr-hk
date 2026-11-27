@@ -33,7 +33,7 @@ function Grille({ on }: { on: boolean }) {
 
 function Box({ title, playing, children, mascot }: { title: string; playing: boolean; children: ReactNode; mascot: 'idle' | 'listening' | 'happy' }) {
   return (
-    <div className="relative w-[178px] rounded-[24px] border-1.5 border-ink bg-paper p-3.5 pt-4" style={{ boxShadow: '0 3px 0 var(--ink)' }}>
+    <div className="relative w-[200px] rounded-[24px] border-1.5 border-ink bg-paper p-3.5 pt-4" style={{ boxShadow: '0 3px 0 var(--ink)' }}>
       <span className="absolute -top-[18px] right-3">
         <Mascot state={mascot} size={40} />
       </span>
@@ -72,7 +72,7 @@ export function DoctorSpeaker() {
   const playing = phase === 'listening' && source === 'clip';
   const kn = patientFor(lang).lang === 'kn';
   return (
-    <Box title="Play the doctor" playing={playing} mascot={playing ? 'listening' : sent ? 'happy' : 'idle'}>
+    <Box title="Speaker · doctor" playing={playing} mascot={playing ? 'listening' : sent ? 'happy' : 'idle'}>
       <PlayButton
         label="Play the doctor"
         sub={kn ? 'ಕನ್ನಡ + English · mock' : 'தமிழ் + English · 0:18'}
@@ -93,9 +93,9 @@ export function PatientSpeaker() {
   const playingQ = rec?.source === 'clip' && rec.kind === 'question';
   const playingR = rec?.source === 'clip' && rec.kind === 'reply';
   return (
-    <Box title="Play the patient" playing={!!(playingQ || playingR)} mascot={rec ? 'listening' : 'idle'}>
+    <Box title="Speaker · patient" playing={!!(playingQ || playingR)} mascot={rec ? 'listening' : 'idle'}>
       <PlayButton
-        label="Question"
+        label="Play the patient"
         sub={kn ? 'before or after food?' : 'முன்னாடியா, அப்புறமா?'}
         playing={!!playingQ}
         disabled={!sent || !!rec}
@@ -103,7 +103,7 @@ export function PatientSpeaker() {
         onStop={stopRecording}
       />
       <PlayButton
-        label="Reply"
+        label="Play the reply"
         sub={kn ? 'taken · dizzy' : 'taken · dizzy · 9 PM'}
         playing={!!playingR}
         disabled={!sent || !!rec}

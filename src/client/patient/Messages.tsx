@@ -6,7 +6,7 @@ import { Mascot } from '../components/Mascot';
 import { ClipChip, VoiceBubble } from '../components/VoiceBubble';
 import { playClip, usePlayerKey } from '../components/audio';
 import { clipFor } from '../components/brainBridge';
-import { DOCTOR, patientFor } from '../components/demoData';
+import { DOCTOR, patientFor, problemClause } from '../components/demoData';
 import { TIMING_ICON, strings, type PatientStrings } from '../components/i18n';
 import { dayLabel, fmtTimeAmPm, useStore } from '../store';
 import { tapTile } from './patientFlow';
@@ -97,11 +97,7 @@ function streak(doses: ReturnType<typeof useStore.getState>['doses']): number {
 }
 
 /** The problem phrase from her words: the clause after "ஆனா"/"ಆದ್ರೆ", minus "கொஞ்சம்". */
-function problemPhrase(words: string): string {
-  const parts = words.split(/\s*(?:ஆனா|ஆனால்|ಆದ್ರೆ|ಆದರೆ|but)\s+/);
-  const p = parts.length > 1 ? parts[parts.length - 1] : words;
-  return p.replace(/^(கொஞ்சம்|ಸ್ವಲ್ಪ)\s+/, '').replace(/[.?!]+$/, '');
-}
+const problemPhrase = (words: string) => problemClause(words).replace(/^(கொஞ்சம்|ಸ್ವಲ್ಪ)\s+/, '');
 
 function Reminder({ m }: { m: ChatMessage }) {
   const lang = useStore((st) => st.lang);

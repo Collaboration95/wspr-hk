@@ -14,10 +14,10 @@ export function ClockControls() {
   const advance = useStore((s) => s.advanceTo);
   const day = Math.floor(clock / 1440);
   return (
-    <div className="flex items-center gap-2 rounded-full border-1.5 border-line bg-paper py-1.5 pl-3.5 pr-1.5">
-      <span className="label !text-[9.5px]">Clock</span>
-      <span className="mono whitespace-nowrap text-[11.5px] font-semibold tabular-nums">
-        {dayLabel(day)} · {fmtTimeAmPm(clock)}
+    <div className="flex items-center gap-2 rounded-full border-1.5 border-line bg-paper py-1.5 pl-3.5 pr-1.5" title="Demo clock">
+      <span className="mono flex flex-col whitespace-nowrap text-[11px] font-semibold leading-tight tabular-nums">
+        <span className="text-[9px] font-normal uppercase tracking-[0.12em] text-muted">{dayLabel(day)}</span>
+        {fmtTimeAmPm(clock)}
       </span>
       <span className="flex-1" />
       <div className="flex rounded-full bg-sheet p-[3px]">
@@ -28,11 +28,11 @@ export function ClockControls() {
               key={s.label}
               disabled={!sent || past || busy}
               onClick={() => advance(s.at)}
-              className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition ${
+              className={`whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold transition ${
                 past ? 'bg-paper text-ink shadow-[0_1px_2px_rgba(0,0,0,.08)]' : 'text-muted hover:text-ink disabled:hover:text-muted'
               } disabled:cursor-default`}
             >
-              {past ? '✓ ' : '⏩ '}
+              {past ? '✓ ' : '» '}
               {s.label}
             </button>
           );

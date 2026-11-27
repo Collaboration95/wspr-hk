@@ -1,33 +1,23 @@
-// The UI's only door into the voice pipeline (owned by the voice agent, being rewritten in parallel).
-// Every call is feature-checked: modules are loaded through import.meta.glob, so a missing file or
-// export never breaks the build, and each path falls back to a local stand-in that behaves the same.
+// The UI's only door into the voice pipeline (src/client/voice, owned by the voice agent).
 //
-//  captureClip(id)  speaker box → "virtual mic": prefers voice/simulator.ts simulateSpeech(clipId, opts);
-//                   otherwise plays public/demo/audio/<id>.* out loud and streams the cached transcript
-//                   (public/demo/transcripts/<id>.json), else the built-in mock words.
-//  captureMic()     the real mic: voice/stt.ts recordUntilStop()/stopListening()/abortListening().
-import type { DemoLang, Lang, Utterance, Word } from '../../shared/types';
+//  captureClip(id)  speaker box → virtual mic: voice simulateSpeech() plays public/demo/audio/<id>.m4a
+//                   out loud and through the same recorder/STT path as the mic (cached transcript
+//                   without a key). If that fails (e.g. a clip with no audio yet), a local stand-in
+//                   streams the cached/mock transcript on its own clock so the demo never stalls.
+//  captureMic()     the real mic: voice recordFromMic() (live level, interim text, final words + audio).
+//
+// Set window.__SOLLU_SILENT__ = true (automated tests) to keep demo clips off the speakers.
+import type { DemoLang, Utterance, Word } from '../../shared/types';
+import { recordFromMic, simulateSpeech } from '../voice';
+import type { RecordingResult, SttLang } from '../voice';
 import { mockUtterance } from './demoData';
 
-type AnyFn = (...a: never[]) => unknown;
-type Mod = Record<string, unknown>;
-
-const voiceMods = import.meta.glob('../voice/*.ts');
-async function voiceFn<T extends AnyFn>(file: string, name: string): Promise<T | null> {
-  const load = voiceMods[`../voice/${file}.ts`];
-  if (!load) return null;
-  try {
-    const m = (await load()) as Mod;
-    return typeof m[name] === 'function' ? (m[name] as T) : null;
-  } catch {
-    return null;
-  }
-}
+const silent = () => !!(window as unknown as { __SOLLU_SILENT__?: boolean }).__SOLLU_SILENT__;
+const sttLang = (l: DemoLang): SttLang => l;
 
 export interface CaptureOpts {
-  lang: Lang;
-  /** The page's picker value ('auto' | 'ta' | 'kn'), forwarded for STT providers that take it. */
-  demoLang?: DemoLang;
+  /** The page's picker value, used as the STT language hint. */
+  lang: DemoLang;
   onLevel?: (level: number) => void;
   /** Words heard so far (timings may be 0 for browser STT). */
   onWords?: (words: Word[]) => void;
@@ -40,31 +30,20 @@ export interface CaptureHandle {
   /** Discard. `done` resolves null. */
   cancel(): void;
   done: Promise<Utterance | null>;
-  /** The live mic stream, when the voice module exposes one. */
-  stream?: MediaStream | null;
 }
 
 const splitWords = (text: string): Word[] =>
   text.split(/\s+/).filter(Boolean).map((t) => ({ text: t, start: 0, end: 0 }));
 
-function normalize(r: unknown, fallback: Utterance | null, heard: Word[], ms: number): Utterance | null {
-  if (!r || typeof r !== 'object') {
-    if (heard.length) return { text: heard.map((w) => w.text).join(' '), words: heard, durationSec: ms / 1000, provider: 'simulated' };
-    return fallback;
-  }
-  const o = r as Partial<Utterance> & { audioBlob?: Blob; transcript?: string };
-  const text = o.text ?? o.transcript ?? fallback?.text ?? '';
-  const words = o.words?.length ? o.words : fallback && fallback.text === text ? fallback.words : splitWords(text);
-  const audioUrl = o.audioUrl ?? (o.audioBlob ? URL.createObjectURL(o.audioBlob) : undefined) ?? fallback?.audioUrl;
-  const last = words[words.length - 1];
-  return {
-    text,
-    words,
-    audioUrl,
-    durationSec: o.durationSec ?? (last?.end ? last.end + 0.3 : ms / 1000),
-    provider: o.provider ?? 'simulated',
-  };
+/** Leading silence to skip when replaying a recording (some demo clips have a long lead-in). */
+const leadIn = (words: Word[]) => (words[0] && words[0].start > 1.5 ? words[0].start - 0.6 : undefined);
+
+function fromRecording(r: RecordingResult): Utterance {
+  const words = r.words?.length ? r.words : splitWords(r.text);
+  return { text: r.text, words, audioUrl: r.audioUrl, audioStart: leadIn(words), durationSec: r.durationSec, provider: r.provider };
 }
+
+const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
 
 // ---------------------------------------------------------------- demo clip (virtual mic)
 
@@ -97,7 +76,7 @@ async function findAudio(id: string): Promise<string | null> {
   return null;
 }
 
-/** Local stand-in for voice/simulator.ts: plays the clip and streams its transcript on the clip's clock. */
+/** Fallback when simulateSpeech fails: plays the clip and streams its transcript on the clip's clock. */
 function localSimulate(id: string, opts: CaptureOpts): CaptureHandle {
   let stopped: 'stop' | 'cancel' | null = null;
   let finish: (u: Utterance | null) => void = () => {};
@@ -115,6 +94,7 @@ function localSimulate(id: string, opts: CaptureOpts): CaptureHandle {
     let read: (() => number) | null = null;
     if (audio) {
       el = new Audio(audio);
+      el.muted = silent();
       try {
         const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         ctx = new Ctx();
@@ -194,63 +174,49 @@ function localSimulate(id: string, opts: CaptureOpts): CaptureHandle {
   };
 }
 
-type SimulateFn = (clipId: string, opts: Record<string, unknown>) => unknown;
 
 export function captureClip(id: string, opts: CaptureOpts): CaptureHandle {
   let inner: CaptureHandle | null = null;
   let pending: 'stop' | 'cancel' | null = null;
   let resolve: (u: Utterance | null) => void = () => {};
   const done = new Promise<Utterance | null>((r) => (resolve = r));
-  const ac = new AbortController();
+  let sim: ReturnType<typeof simulateSpeech> | null = null;
 
   (async () => {
-    const sim = await voiceFn<SimulateFn>('simulator', 'simulateSpeech');
-    if (sim) {
-      const heard: Word[] = [];
-      const t0 = performance.now();
-      const onWords = (w: Word[] | Word) => {
-        const list = Array.isArray(w) ? w : [...heard, w];
-        heard.splice(0, heard.length, ...list);
-        opts.onWords?.(list);
-      };
+    try {
+      sim = simulateSpeech(id, {
+        lang: sttLang(opts.lang),
+        audible: !silent(),
+        onLevel: opts.onLevel,
+        onInterim: (text, words) => opts.onWords?.(words?.length ? words : splitWords(text)),
+      });
+      // Watchdog: if playback stalls, finalize (the simulator falls back to the cached transcript).
+      const cached = await cachedTranscript(id);
+      const dog = setTimeout(() => sim?.stop(), ((cached?.durationSec ?? 20) + 6) * 1000);
       try {
-        const ret = sim(id, {
-          lang: opts.lang,
-          language: opts.demoLang,
-          signal: ac.signal,
-          onLevel: opts.onLevel,
-          onWords,
-          onPartial: onWords,
-          onWord: onWords,
-          onInterim: (text: string) => opts.onWords?.(splitWords(text)),
-        });
-        const maybe = ret as { stop?: () => void; cancel?: () => void; done?: Promise<unknown>; then?: unknown };
-        const result = typeof maybe?.then === 'function' ? await (ret as Promise<unknown>) : await (maybe?.done ?? Promise.resolve(ret));
-        if (pending === 'cancel') return resolve(null);
-        return resolve(normalize(result, await cachedTranscript(id), heard, performance.now() - t0));
-      } catch (e) {
-        if (pending === 'cancel') return resolve(null);
-        if (pending === 'stop') return resolve(normalize(null, null, heard, performance.now() - t0));
-        console.warn('[sollu] simulateSpeech failed, using the local player', e);
+        return resolve(fromRecording(await sim));
+      } finally {
+        clearTimeout(dog);
       }
+    } catch (e) {
+      if (pending === 'cancel' || isAbort(e)) return resolve(null);
+      console.warn('[sollu] simulateSpeech failed, using the local player', e);
     }
     inner = localSimulate(id, opts);
     if (pending === 'stop') inner.stop();
-    if (pending === 'cancel') inner.cancel();
     resolve(await inner.done);
   })();
 
   return {
     stop() {
       pending = 'stop';
+      sim?.stop();
       inner?.stop();
-      // The voice module's simulator ends on its own when the clip ends; abort means "stop early".
-      ac.abort();
     },
     cancel() {
       pending = 'cancel';
+      sim?.abort();
       inner?.cancel();
-      ac.abort();
     },
     done,
   };
@@ -258,63 +224,44 @@ export function captureClip(id: string, opts: CaptureOpts): CaptureHandle {
 
 // ---------------------------------------------------------------- real mic
 
-type RecordFn = (o: Record<string, unknown>) => Promise<{ text: string; audioBlob?: Blob; words?: Word[] }>;
-
-export async function micAvailable(): Promise<boolean> {
-  const can = await voiceFn<() => boolean>('stt', 'canListen');
-  try {
-    return can ? can() : !!navigator.mediaDevices?.getUserMedia;
-  } catch {
-    return false;
-  }
-}
-
 export function captureMic(opts: CaptureOpts): CaptureHandle {
   let ended: 'stop' | 'cancel' | null = null;
-  let stopFn: (() => void) | null = null;
-  let abortFn: (() => void) | null = null;
-  let resolve: (u: Utterance | null) => void = () => {};
-  const done = new Promise<Utterance | null>((r) => (resolve = r));
-
-  (async () => {
-    const [record, stop, abort] = await Promise.all([
-      voiceFn<RecordFn>('stt', 'recordUntilStop'),
-      voiceFn<() => void>('stt', 'stopListening'),
-      voiceFn<() => void>('stt', 'abortListening'),
-    ]);
-    stopFn = stop;
-    abortFn = abort;
-    if (!record) {
-      opts.onError?.('Mic not available yet');
-      return resolve(null);
-    }
-    if (ended === 'cancel') return resolve(null);
-    const t0 = performance.now();
+  let release: () => void = () => {};
+  const released = new Promise<void>((r) => (release = r));
+  const rec = recordFromMic({
+    lang: sttLang(opts.lang),
+    onLevel: opts.onLevel,
+    onInterim: (text) => opts.onWords?.(splitWords(text)),
+  });
+  const done = (async (): Promise<Utterance | null> => {
     try {
-      const p = record({
-        lang: opts.lang,
-        language: opts.demoLang,
-        onInterim: (text: string) => opts.onWords?.(splitWords(text)),
-        onMicLevel: opts.onLevel,
-      });
-      if (ended === 'stop') stop?.();
-      const r = await p;
-      if (ended === 'cancel') return resolve(null);
-      resolve(normalize(r, null, [], performance.now() - t0));
+      await rec.start();
     } catch (e) {
-      if (ended !== 'cancel') opts.onError?.(e instanceof Error ? e.message : 'Mic error');
-      resolve(null);
+      opts.onError?.(e instanceof Error ? e.message : 'Mic not available');
+      return null;
+    }
+    await released; // until the UI calls stop() or cancel()
+    if (ended === 'cancel') return null;
+    try {
+      return fromRecording(await rec.stop());
+    } catch (e) {
+      opts.onError?.(e instanceof Error ? e.message : 'Could not transcribe');
+      return null;
     }
   })();
-
   return {
     stop() {
-      ended = 'stop';
-      stopFn?.();
+      ended = ended ?? 'stop';
+      release();
     },
     cancel() {
       ended = 'cancel';
-      (abortFn ?? stopFn)?.();
+      try {
+        rec.abort();
+      } catch {
+        /* already stopped */
+      }
+      release();
     },
     done,
   };

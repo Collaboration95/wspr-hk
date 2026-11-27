@@ -79,16 +79,11 @@ function MedCard({ m }: { m: MedicineCard }) {
             {m.food}
           </button>
         ) : (
-          <>
-            <button className="tp" onClick={() => update(m.id, { food: 'after' })} aria-label="Food rule">
-              🍚
+          m.durationDays != null && (
+            <button className="tp" onClick={cycleDays}>
+              {m.durationDays}d
             </button>
-            {m.durationDays != null && (
-              <button className="tp" onClick={cycleDays}>
-                {m.durationDays}d
-              </button>
-            )}
-          </>
+          )
         )}
       </div>
       {m.status === 'red' && m.issues[0] && <div className="mt-1.5 text-[11.5px] font-semibold text-terracotta">{m.issues[0]}</div>}
