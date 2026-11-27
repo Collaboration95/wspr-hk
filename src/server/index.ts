@@ -80,8 +80,10 @@ async function mountBrainIfPresent(target: express.Express): Promise<boolean> {
 
 export async function createApp(): Promise<express.Express> {
   const app = express();
-  app.set('trust proxy', 1);
-  app.use(express.json({ limit: '15mb' }));
+  // No proxy in front by default: trusting X-Forwarded-For would let any client pick its own
+  // rate-limit bucket. Set TRUST_PROXY=1 only when the app sits behind a real reverse proxy.
+  app.set('trust proxy', env('TRUST_PROXY') === '1' ? 1 : false);
+  app.use(express.json({ limit: '1mb' }));
 
   const sttRateLimiter = createIpRateLimiter();
 
@@ -106,7 +108,7 @@ export async function createApp(): Promise<express.Express> {
    * Body: raw 16 kHz mono WAV bytes (Content-Type: audio/wav or application/octet-stream)
    * Returns: { text, words: [{ text, start, end }], language, provider }
    */
-  app.post('/api/stt', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '25mb' }), async (req, res) => {
+  app.post('/api/stt', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '6mb' /* ~3 min of 16 kHz mono WAV */ }), async (req, res) => {
     if (!sttProvider()) return notSet(res);
 
     const body = req.body;

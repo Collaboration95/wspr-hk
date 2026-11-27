@@ -58,6 +58,11 @@ export function getCachedElevenLabsBudget(): ElevenLabsBudget | null {
   };
 }
 
+/** Force the next budget check to re-poll (called after each billed Scribe call, so a burst can't outrun the 60 s cache). */
+export function markElevenLabsBudgetStale(): void {
+  if (cachedBudget) cachedBudget = { ...cachedBudget, checkedAt: 0 };
+}
+
 /** Clear cached ElevenLabs subscription info (useful for tests). */
 export function resetElevenLabsBudgetCache(): void {
   cachedBudget = null;

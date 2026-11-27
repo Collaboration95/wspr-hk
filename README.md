@@ -161,6 +161,7 @@ All optional. Copy [`.env.example`](.env.example) to `.env`; any value starting 
 | `ELEVENLABS_STT_MODEL` | `scribe_v2` | ElevenLabs STT model |
 | `ELEVENLABS_CREDIT_CAP` | `20000` | Above this many used credits, `/api/stt` returns 429 and the demo uses cached transcripts |
 | `STT_RATE_LIMIT_PER_HOUR` | `60` | Per-IP limit on `/api/stt` |
+| `TRUST_PROXY` | `0` | Set to `1` only behind a reverse proxy, so the per-IP limit reads `X-Forwarded-For` |
 | `OPENAI_API_KEY` | unset | Fallback STT, and the brain when `BRAIN=openai` |
 | `OPENAI_STT_MODEL` | `gpt-4o-transcribe` | OpenAI STT model (falls back to `whisper-1`) |
 | `OPENAI_MODEL` | `gpt-5-mini` | Model for `/api/parse`, `/api/classify`, `/api/answer` when `BRAIN=openai` |

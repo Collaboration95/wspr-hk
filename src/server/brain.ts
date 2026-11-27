@@ -578,51 +578,73 @@ export async function answerWithFallback(
 // Express Router (mount at /api)
 // ============================================================================
 
+// Caps keep one request from pinning the CPU (a real visit is ~1-2k chars / a few hundred words).
+const MAX_TEXT = 8000;
+const MAX_WORDS = 1500;
+
+/** Async handler wrapper: a throw on malformed input becomes a 400 instead of a request that never answers. */
+const safe =
+  (h: (req: Request, res: Response) => Promise<unknown>) =>
+  (req: Request, res: Response) =>
+    h(req, res).catch((e: unknown) => {
+      console.warn(`[brain] ${req.path}: ${e instanceof Error ? e.message : String(e)}`);
+      if (!res.headersSent) res.status(400).json({ error: 'bad request' });
+    });
+
 export function createBrainRouter(opts?: BrainOptions): Router {
   const router = Router();
-  router.use(express.json({ limit: '5mb' }));
+  router.use(express.json({ limit: '1mb' }));
 
   /** POST /parse { transcript, words? } → ParsedPlan & { provider } */
-  router.post('/parse', async (req: Request, res: Response) => {
-    const transcript = typeof req.body?.transcript === 'string' ? req.body.transcript.trim() : '';
-    const words = Array.isArray(req.body?.words) ? (req.body.words as WordInput[]) : undefined;
+  router.post('/parse', safe(async (req: Request, res: Response) => {
+    const transcript = typeof req.body?.transcript === 'string' ? req.body.transcript.trim().slice(0, MAX_TEXT) : '';
+    const words = Array.isArray(req.body?.words)
+      ? (req.body.words as unknown[])
+          .filter(
+            (w): w is WordInput =>
+              typeof w === 'string' || (!!w && typeof w === 'object' && typeof (w as { text?: unknown }).text === 'string'),
+          )
+          .slice(0, MAX_WORDS)
+      : undefined;
     if (!transcript && (!words || words.length === 0)) {
       return res.status(400).json({ error: 'transcript required' });
     }
     const text = transcript || tokenizeWords('', words).join(' ');
     const out = await parseWithFallback(text, words, opts);
     return res.json(out);
-  });
+  }));
 
   /** POST /classify { words, dose? } → RichFollowUpResult & { provider } */
-  router.post('/classify', async (req: Request, res: Response) => {
-    const words = typeof req.body?.words === 'string' ? req.body.words.trim() : '';
+  router.post('/classify', safe(async (req: Request, res: Response) => {
+    const words = typeof req.body?.words === 'string' ? req.body.words.trim().slice(0, MAX_TEXT) : '';
     if (!words) {
       return res.status(400).json({ error: 'words required' });
     }
     const dose = req.body?.dose && typeof req.body.dose === 'object' ? (req.body.dose as Partial<DoseEvent>) : undefined;
     const out = await classifyWithFallback(words, dose, opts);
     return res.json(out);
-  });
+  }));
 
   /** POST /answer { question, plan } → RichPatientAnswer & { provider } */
-  router.post('/answer', async (req: Request, res: Response) => {
-    const question =
+  router.post('/answer', safe(async (req: Request, res: Response) => {
+    const question = (
       typeof req.body?.question === 'string'
         ? req.body.question.trim()
         : typeof req.body?.q === 'string'
           ? req.body.q.trim()
-          : '';
+          : ''
+    ).slice(0, MAX_TEXT);
     const plan = req.body?.plan as Plan | undefined;
     if (!question) {
       return res.status(400).json({ error: 'question required' });
     }
-    if (!plan || !Array.isArray(plan.medicines) || !plan.followUp) {
+    if (!plan || !Array.isArray(plan.medicines) || !plan.followUp || typeof plan.followUp !== 'object' ||
+        !plan.medicines.every((m) => !!m && typeof m === 'object' && Array.isArray(m.timing))) {
       return res.status(400).json({ error: 'valid plan required' });
     }
     const out = await answerWithFallback(question, plan, opts);
     return res.json(out);
-  });
+  }));
 
   return router;
 }

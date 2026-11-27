@@ -1,7 +1,7 @@
 // Server-side speech-to-text. Input: 16 kHz mono WAV bytes.
 // Order: ElevenLabs Scribe (scribe_v2) → OpenAI transcription. Else null (501 key not set).
 // Live STT language default: 'tam' (Tamil + English mix returned in mixed script).
-import { BudgetExceededError, checkElevenLabsBudget } from '../creditGuard';
+import { BudgetExceededError, checkElevenLabsBudget, markElevenLabsBudgetStale } from '../creditGuard';
 import { ProviderError, env, fetchOk } from '../env';
 import { openaiStt } from './openai';
 
@@ -85,11 +85,16 @@ async function elevenlabsScribe(
     fd.append('language_code', TO_SCRIBE_LANG[lang]);
   }
 
-  const res = await fetchOk('elevenlabs', 'https://api.elevenlabs.io/v1/speech-to-text', {
-    method: 'POST',
-    headers: { 'xi-api-key': key },
-    body: fd,
-  });
+  let res: Response;
+  try {
+    res = await fetchOk('elevenlabs', 'https://api.elevenlabs.io/v1/speech-to-text', {
+      method: 'POST',
+      headers: { 'xi-api-key': key },
+      body: fd,
+    });
+  } finally {
+    markElevenLabsBudgetStale();
+  }
 
   const j = (await res.json()) as ScribeResponseRaw;
   const words: SttWord[] = Array.isArray(j.words)
