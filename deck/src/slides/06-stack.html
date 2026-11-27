@@ -1,0 +1,51 @@
+<section class="slide" id="s6">
+  <h2 data-enter>Voice costs about ₹1 a visit, and <span class="sw lt">every part can be swapped.</span></h2>
+  <div class="pipe">
+    <div class="card role" data-enter style="--t:.1">
+      <span class="kick">Speech-to-text</span>
+      <b>ElevenLabs Scribe v2</b>
+      <p>Tamil + English code-mix, word timestamps. About $0.22–0.40 per audio hour; Starter plan about $5 a month.</p>
+      <p class="fb">Fallbacks: OpenAI transcription · Sarvam Saaras (Indic code-mix, ₹0.49/min) · browser speech recognition (free, no timestamps)</p>
+    </div>
+    <i class="arr" data-enter style="--t:.2">→</i>
+    <div class="card role" data-enter style="--t:.25">
+      <span class="kick">The brain</span>
+      <b>Rule parser + medicine list</b>
+      <p>About 150 medicines with fuzzy name matching. Runs locally at zero cost. An optional LLM (OpenAI) handles messier speech.</p>
+    </div>
+    <i class="arr" data-enter style="--t:.35">→</i>
+    <div class="card role vo" data-enter style="--t:.4">
+      <span class="kick">Patient’s voice</span>
+      <b>The doctor’s own clips</b>
+      <p>Cut from the visit recording by word timestamps. No text-to-speech, so no TTS cost and no TTS risk.</p>
+      <p class="fb">The whole demo also runs offline on cached transcripts.</p>
+    </div>
+  </div>
+  <h3 data-enter style="--t:.45">If a service gets costly, stops working or gets it wrong</h3>
+  <div class="risks">
+    <div class="ghost r" data-enter style="--t:.5"><b>Price rise or outage</b><span>Switch provider behind one <span class="mono">/api/stt</span> interface. No change to the app.</span></div>
+    <div class="ghost r" data-enter style="--t:.58"><b>Wrong drug name</b><span>Medicine-list matching, an amber “which one?” card, and the doctor confirms every card.</span></div>
+    <div class="ghost r" data-enter style="--t:.66"><b>Privacy</b><span>Consent before recording. No audio goes to free tiers that train on data.</span></div>
+    <div class="ghost r" data-enter style="--t:.74"><b>Wispr Flow API</b><span>Approval-only today. We add it as one more provider when it opens.</span></div>
+  </div>
+  <aside class="notes"><b>Say</b>What does it depend on? Speech-to-text is ElevenLabs Scribe v2, which handles Tamil-English code-mix and gives word timestamps, at about 22 to 40 cents per audio hour. A two-minute visit is about one rupee. Behind the same /api/stt interface we have OpenAI transcription, Sarvam Saaras for Indic code-mix, and the browser’s free speech recognition. The brain is a rule-based parser and a 150-medicine list running locally, with an optional LLM. Because answers are cut from the doctor’s own recording, there is no text-to-speech to pay for or break. If a provider gets costly or goes down, we switch it. Drug names are checked against the list and the doctor confirms every card. Audio is recorded with consent and never sent to free tiers that train on data. Wispr Flow’s API is approval-only; we would add it as a provider.<b>Math</b>2 min = 1/30 h × $0.40 = $0.013 ≈ ₹1.1 at the top of Scribe’s range.</aside>
+</section>
+
+<style>
+#s6{--field:var(--f6);color:var(--on)}
+#s6 h2{font-size:76px;max-width:1720px}
+#s6 .pipe{display:grid;grid-template-columns:1.25fr 56px 1fr 56px 1fr;align-items:stretch;margin-top:52px}
+#s6 h3{font-size:50px;margin-top:48px}
+#s6 .arr{font-style:normal;display:grid;place-items:center;font-size:48px;color:#FFC65A}
+#s6 .role{padding:26px 30px;display:flex;flex-direction:column;gap:10px}
+#s6 .role .kick{color:var(--ink-2);font-size:22px}
+#s6 .role b{font-size:36px;line-height:1.12;font-weight:700}
+#s6 .role p{font-size:27px;line-height:1.36;color:#3A2E26}
+#s6 .role .fb{font-size:24px;color:var(--ink-2);border-top:1.5px dashed var(--line);padding-top:10px}
+#s6 .vo{background:linear-gradient(180deg,#F4E9FF,#EEDCFF);box-shadow:0 0 0 1.5px rgba(110,74,158,.3) inset,var(--sh-card)}
+#s6 .vo .kick{color:var(--voice-ink)}
+#s6 .risks{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:22px}
+#s6 .r{padding:22px 26px;display:flex;flex-direction:column;gap:8px}
+#s6 .r b{font-size:28px;color:#FFD38A}
+#s6 .r>span{font-size:26px;line-height:1.36;color:var(--on-2)}
+</style>
