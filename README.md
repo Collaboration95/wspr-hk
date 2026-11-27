@@ -51,7 +51,7 @@ Clicking **Play the doctor** or **Play the patient** plays a real recorded Tamil
 
 ![Patient 9 PM check-in logging Metformin taken with a dizziness flag shown on the doctor Follow-ups tab](assets/readme/demo-checkin-flag.png)
 
-To try the secondary Kannada + English flow (Manjunath), switch the language toggle in the header to **ಕನ್ನಡ + English**.
+The header toggle also has **ಕನ್ನಡ + English** (Manjunath). There is no Kannada recording yet, so that flow streams a scripted transcript instead of real audio.
 
 ---
 
@@ -115,7 +115,8 @@ There is **no TTS dependency**: answers and check-in clips are cut directly from
 │   ├── audio/             # Real Tamil + English demo recordings (.m4a)
 │   └── transcripts/       # Cached Scribe v2 transcripts with word timestamps (.json)
 ├── scripts/
-│   └── test-logic.ts      # Unit and integration suite for parser, Q&A, follow-up, and brain router
+│   ├── test-logic.ts      # Unit and integration suite for parser, Q&A, follow-up, and brain router
+│   └── e2e.ts             # Silent Playwright smoke test of the full demo
 ├── src/
 │   ├── client/
 │   │   ├── components/    # Mascot, PhoneFrame, SpeakerBox, VoiceBubble, Waveform, bridges
@@ -144,38 +145,27 @@ npm run build                # Build production client into dist/client
 npm start                    # Run production Express server on PORT (default 3000)
 npm run typecheck            # Run tsc --noEmit -p tsconfig.json
 npx tsx scripts/test-logic.ts # Run brain logic and router assertion suite
+npm run test:e2e             # Silent headless Playwright run of the full two-phone demo (no keys)
 ```
 
 ---
 
 ## Environment variables
 
-Every variable below matches [`.env.example`](.env.example). All keys are optional; any value starting with `your-` is treated as unset.
+All optional. Copy [`.env.example`](.env.example) to `.env`; any value starting with `your-` counts as unset.
 
-| Variable | Default / placeholder in `.env.example` | Purpose |
+| Variable | Default | Purpose |
 |---|---|---|
-| `PORT` | `3000` | Port the Express server listens on (`docker-compose.yml` maps `3000:3000`) |
-| `WISPR_API_KEY` | `your-wispr-flow-api-key` | Reserved placeholder for Wispr Flow Voice Interface API (approval-only access) |
-| `WISPR_API_URL` | `https://platform-api.wisprflow.ai/api/v1/dash/api` | Reserved endpoint override for Wispr Flow API |
-| `ELEVENLABS_API_KEY` | `your-elevenlabs-api-key` | Enables primary ElevenLabs Scribe v2 STT on `/api/stt` |
-| `ELEVENLABS_STT_MODEL` | `scribe_v2` | ElevenLabs STT model ID |
-| `SARVAM_API_KEY` | `your-sarvam-api-key` | Reserved placeholder for Sarvam Saaras STT |
-| `SARVAM_STT_MODEL` | `saaras:v4` | Reserved Sarvam STT model |
-| `SARVAM_STT_MODE` | `codemix` | Reserved Sarvam STT mode (`transcribe \| codemix \| translit \| translate \| verbatim`) |
-| `SARVAM_TTS_MODEL` | `bulbul:v3` | Unused in Round 2 (no TTS) |
-| `SARVAM_TTS_SPEAKER` | `your-sarvam-speaker` | Unused in Round 2 (no TTS) |
-| `ELEVENLABS_VOICE_ID` | `JBFqnCBsd6RMkjVDRZzb` | Unused in Round 2 (no TTS) |
-| `ELEVENLABS_TTS_MODEL` | `eleven_multilingual_v2` | Unused in Round 2 (no TTS) |
-| `ELEVENLABS_TTS` | `on` | Unused in Round 2 (no TTS) |
-| `OPENAI_API_KEY` | `your-openai-api-key` | Enables fallback STT on `/api/stt` and optional OpenAI brain when `BRAIN=openai` |
-| `OPENAI_MODEL` | `gpt-5-mini` | OpenAI model for optional `/api/parse`, `/api/classify`, and `/api/answer` |
-| `OPENAI_STT_MODEL` | `gpt-4o-transcribe` | Preferred OpenAI STT model (falls back to `whisper-1`) |
-| `OPENAI_TTS_MODEL` | `gpt-4o-mini-tts` | Unused in Round 2 (no TTS) |
-| `OPENAI_TTS_VOICE` | `coral` | Unused in Round 2 (no TTS) |
-| `ANTHROPIC_API_KEY` | `your-anthropic-api-key` | Fallback LLM adapter key (unused when `src/server/brain.ts` router is mounted) |
-| `ANTHROPIC_MODEL` | `claude-sonnet-5-5` | Fallback Anthropic model name |
-
-Additional optional server runtime controls read by the server if set in the environment: `BRAIN=openai` (opt into OpenAI Structured Outputs instead of the default rule parser), `ELEVENLABS_CREDIT_CAP` (default `20000`), and `STT_RATE_LIMIT_PER_HOUR` (default `60`).
+| `PORT` | `3000` | Server port (`docker-compose.yml` maps `3000:3000`) |
+| `ELEVENLABS_API_KEY` | unset | Turns on ElevenLabs Scribe v2 for `/api/stt` |
+| `ELEVENLABS_STT_MODEL` | `scribe_v2` | ElevenLabs STT model |
+| `ELEVENLABS_CREDIT_CAP` | `20000` | Above this many used credits, `/api/stt` returns 429 and the demo uses cached transcripts |
+| `STT_RATE_LIMIT_PER_HOUR` | `60` | Per-IP limit on `/api/stt` |
+| `OPENAI_API_KEY` | unset | Fallback STT, and the brain when `BRAIN=openai` |
+| `OPENAI_STT_MODEL` | `gpt-4o-transcribe` | OpenAI STT model (falls back to `whisper-1`) |
+| `OPENAI_MODEL` | `gpt-5-mini` | Model for `/api/parse`, `/api/classify`, `/api/answer` when `BRAIN=openai` |
+| `BRAIN` | `rules` | `rules` (offline, default) or `openai` (structured outputs; falls back to rules on error) |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | unset | Legacy LLM adapter, used only if the brain router is not mounted |
 
 ---
 
