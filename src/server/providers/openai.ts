@@ -1,53 +1,101 @@
-// OpenAI over raw fetch (no SDK). STT, TTS and chat JSON.
-import type { Lang } from '../../shared/types';
+// OpenAI over raw fetch (no SDK). STT and chat JSON (no TTS).
 import { DRUG_TERMS, ProviderError, env, fetchOk } from '../env';
+import type { SttLang, SttWord } from './stt';
 
 const BASE = 'https://api.openai.com/v1';
 const auth = (key: string) => ({ Authorization: `Bearer ${key}` });
 
-/** POST /v1/audio/transcriptions. gpt-4o-transcribe, then whisper-1 on failure. */
-export async function openaiStt(wav: Buffer, lang: Lang, key: string): Promise<string> {
-  const models = [env('OPENAI_STT_MODEL') ?? 'gpt-4o-transcribe', 'whisper-1'];
+export interface OpenAiSttResult {
+  text: string;
+  words: SttWord[];
+  language: string;
+}
+
+interface OpenAiVerboseJson {
+  text?: string;
+  language?: string;
+  words?: Array<{ word?: string; text?: string; start?: number; end?: number }>;
+}
+
+function toOpenAiIso1(lang: SttLang): string | null {
+  if (lang === 'auto') return null;
+  if (lang === 'ta' || lang === 'tam') return 'ta';
+  if (lang === 'en' || lang === 'eng') return 'en';
+  if (lang === 'kn' || lang === 'kan') return 'kn';
+  return null;
+}
+
+function normalizeOpenAiLang(raw: string | undefined, fallback: SttLang): string {
+  if (!raw) return fallback === 'ta' ? 'tam' : fallback === 'en' ? 'eng' : fallback === 'kn' ? 'kan' : fallback;
+  const s = raw.trim().toLowerCase();
+  if (s === 'tamil' || s === 'tam' || s === 'ta') return 'tam';
+  if (s === 'english' || s === 'eng' || s === 'en') return 'eng';
+  if (s === 'kannada' || s === 'kan' || s === 'kn') return 'kan';
+  return s;
+}
+
+/**
+ * POST /v1/audio/transcriptions.
+ * Uses whisper-1 with verbose_json + word timestamps by default (or OPENAI_STT_MODEL first if set).
+ */
+export async function openaiStt(wav: Buffer, lang: SttLang, key: string): Promise<OpenAiSttResult> {
+  const configured = env('OPENAI_STT_MODEL');
+  const models = configured ? [...new Set([configured, 'whisper-1'])] : ['whisper-1', 'gpt-4o-transcribe'];
+  const prompt = `Tamil Nadu or Karnataka clinic visit. Write Tamil in Tamil script, Kannada in Kannada script, and English in English. Never romanise. Common drug names: ${DRUG_TERMS.join(', ')}.`;
+  const iso1 = toOpenAiIso1(lang);
+
   let last: unknown;
-  for (const model of [...new Set(models)]) {
-    const fd = new FormData();
-    fd.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'audio.wav');
-    fd.append('model', model);
-    // Tamil patient flow: force ta. Doctor Tanglish: leave auto, and hint the style with a prompt.
-    if (lang !== 'en') fd.append('language', lang);
-    fd.append(
-      'prompt',
-      `Tamil Nadu doctor/patient, Tanglish (Tamil + English) in Roman script. Drug names: ${DRUG_TERMS.join(', ')}.`,
-    );
+  for (const model of models) {
+    const attempt = async (verbose: boolean): Promise<OpenAiSttResult> => {
+      const fd = new FormData();
+      fd.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'audio.wav');
+      fd.append('model', model);
+      if (iso1) fd.append('language', iso1);
+      fd.append('prompt', prompt);
+      if (verbose) {
+        fd.append('response_format', 'verbose_json');
+        fd.append('timestamp_granularities[]', 'word');
+      } else {
+        fd.append('response_format', 'json');
+      }
+      const res = await fetchOk('openai', `${BASE}/audio/transcriptions`, {
+        method: 'POST',
+        headers: auth(key),
+        body: fd,
+      });
+      const j = (await res.json()) as OpenAiVerboseJson;
+      const words: SttWord[] = Array.isArray(j.words)
+        ? j.words
+            .map((w) => ({
+              text: (w.word ?? w.text ?? '').trim(),
+              start: typeof w.start === 'number' && Number.isFinite(w.start) ? w.start : 0,
+              end: typeof w.end === 'number' && Number.isFinite(w.end) ? w.end : 0,
+            }))
+            .filter((w) => w.text.length > 0)
+        : [];
+      return {
+        text: (j.text ?? '').trim(),
+        words,
+        language: normalizeOpenAiLang(j.language, lang),
+      };
+    };
+
     try {
-      const res = await fetchOk('openai', `${BASE}/audio/transcriptions`, { method: 'POST', headers: auth(key), body: fd });
-      const j = (await res.json()) as { text?: string };
-      return j.text ?? '';
+      const supportsVerbose = model === 'whisper-1';
+      try {
+        return await attempt(supportsVerbose);
+      } catch (e) {
+        if (supportsVerbose && e instanceof ProviderError && e.status === 400) {
+          return await attempt(false);
+        }
+        throw e;
+      }
     } catch (e) {
       last = e;
       console.warn(`[stt] openai ${model}: ${(e as Error).message}`);
     }
   }
   throw last;
-}
-
-/** POST /v1/audio/speech → mp3 bytes. */
-export async function openaiTts(text: string, lang: Lang, key: string): Promise<Buffer> {
-  const res = await fetchOk('openai', `${BASE}/audio/speech`, {
-    method: 'POST',
-    headers: { ...auth(key), 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: env('OPENAI_TTS_MODEL') ?? 'gpt-4o-mini-tts',
-      voice: env('OPENAI_TTS_VOICE') ?? 'coral',
-      input: text.slice(0, 4096),
-      instructions:
-        lang === 'ta'
-          ? 'Speak slowly and warmly, like a kind Tamil nurse talking to an elderly patient. Pronounce Tamil words with a natural Tamil accent.'
-          : 'Speak clearly and calmly with an Indian English accent.',
-      response_format: 'mp3',
-    }),
-  });
-  return Buffer.from(await res.arrayBuffer());
 }
 
 /** POST /v1/chat/completions with JSON output. Returns the message text. */

@@ -61,6 +61,7 @@ Judges don't speak Tamil and aren't doctors. So next to each phone there is a **
 
 ## Testing rules
 - **Test silently.** Before any browser check, mute in the page (`speechSynthesis.speak = () => {}`; `HTMLMediaElement.prototype.play` → a muted play; `AudioContext` destination gain = 0). Never play sound through the speakers.
+- Always launch Chromium headless with `--use-mock-keychain --password-store=basic`, so it never triggers a macOS Keychain prompt, and never with the user's own profile.
 - Use Playwright/Chromium with `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=<wav>` for mic tests.
 - `npx tsc --noEmit -p tsconfig.json` must pass. `npx tsx scripts/test-logic.ts` must pass.
 
