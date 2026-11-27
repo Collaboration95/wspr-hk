@@ -31,10 +31,10 @@ export function TabBar() {
   const unseen = useStore((s) => s.flags.filter((f) => !f.seen).length);
   return (
     <nav className="tabbar">
-      <button className={tab === 'today' ? 'on' : ''} onClick={() => setTab('today')}>
+      <button data-testid="tab-today" className={tab === 'today' ? 'on' : ''} onClick={() => setTab('today')}>
         {tab === 'today' && '● '}Today
       </button>
-      <button className={tab === 'followups' ? 'on' : ''} onClick={() => setTab('followups')}>
+      <button data-testid="tab-followups" className={tab === 'followups' ? 'on' : ''} onClick={() => setTab('followups')}>
         {tab === 'followups' && '● '}Follow-ups {unseen > 0 && <b className="badge">{unseen}</b>}
       </button>
     </nav>

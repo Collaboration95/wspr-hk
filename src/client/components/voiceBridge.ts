@@ -102,7 +102,7 @@ function localSimulate(id: string, opts: CaptureOpts): CaptureHandle {
         const an = ctx.createAnalyser();
         an.fftSize = 512;
         src.connect(an);
-        an.connect(ctx.destination);
+        if (!silent()) an.connect(ctx.destination);
         const buf = new Uint8Array(an.fftSize);
         read = () => {
           an.getByteTimeDomainData(buf);

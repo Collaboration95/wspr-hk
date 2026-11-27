@@ -89,7 +89,7 @@ export function PatientPhone() {
           </div>
         </div>
       </div>
-      <div ref={scroller} className="chat-wall no-scrollbar flex min-h-0 flex-1 flex-col gap-[7px] overflow-y-auto px-2.5 py-2.5">
+      <div ref={scroller} data-testid="patient-thread" className="chat-wall no-scrollbar flex min-h-0 flex-1 flex-col gap-[7px] overflow-y-auto px-2.5 py-2.5">
         {messages.map((m, i) => {
           const sep = separatorFor(m, messages[i - 1]);
           return (

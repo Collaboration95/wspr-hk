@@ -13,9 +13,9 @@ import { tapTile } from './patientFlow';
 
 const Ts = ({ at }: { at: number }) => <span className="ts">{fmtTimeAmPm(at)}</span>;
 
-function Sollu({ mascot = 'idle', children, wide }: { mascot?: 'idle' | 'happy'; children: ReactNode; wide?: boolean }) {
+function Sollu({ mascot = 'idle', children, wide, testId, tone }: { mascot?: 'idle' | 'happy'; children: ReactNode; wide?: boolean; testId?: string; tone?: string }) {
   return (
-    <div className="msg anim-rise">
+    <div data-testid={testId} data-tone={tone} className="msg anim-rise">
       <Mascot state={mascot} size={26} />
       <div className="bub" style={wide ? { width: '100%' } : undefined}>
         {children}
@@ -37,7 +37,7 @@ function Slip({ plan, at }: { plan: Plan; at: number }) {
   const days = Math.max(0, ...plan.medicines.map((m) => m.durationDays ?? 0));
   const fu = plan.followUp;
   return (
-    <div className="slip anim-rise">
+    <div data-testid="msg-plan-slip" className="slip anim-rise">
       <div className="rx">
         <span>{s.medicine}</span>
         {days > 0 && <span>{s.days(days)}</span>}
@@ -121,6 +121,7 @@ function Reminder({ m }: { m: ChatMessage }) {
   const st = dose.status;
   const tile = (k: 'taken' | 'later' | 'problem', e: string, label: string, on: string) => (
     <button
+      data-testid={`tile-${k}`}
       className={`tile ${(k === 'taken' && st === 'taken') || (k === 'later' && st === 'not_yet') || (k === 'problem' && st === 'problem') ? on : ''}`}
       style={st !== 'asked' && !((k === 'taken' && st === 'taken') || (k === 'later' && st === 'not_yet') || (k === 'problem' && st === 'problem')) ? { opacity: 0.45 } : undefined}
       disabled={st !== 'asked'}
@@ -131,7 +132,7 @@ function Reminder({ m }: { m: ChatMessage }) {
     </button>
   );
   return (
-    <Sollu wide>
+    <Sollu wide testId="msg-reminder">
       <b>{s.tabletTime(dose.timing)}</b>
       <br />
       <span className="text-[12.5px]">
@@ -174,12 +175,13 @@ export function Message({ m }: { m: ChatMessage }) {
   if (m.from === 'doctor' && m.kind === 'voice') {
     const t = m.text ?? '';
     const short = t.length > 64 ? t.slice(0, 62).replace(/\s+\S*$/, '') + '…' : t;
-    return <VoiceBubble clip={{ src: m.audioUrl, duration: m.durationSec ?? 10 }} transcript={short} time={fmtTimeAmPm(m.at)} seedKey="doc" />;
+    return <VoiceBubble testId="msg-doctor-voice" clip={{ src: m.audioUrl, duration: m.durationSec ?? 10 }} transcript={short} time={fmtTimeAmPm(m.at)} seedKey="doc" />;
   }
   if (m.kind === 'plan') return plan ? <Slip plan={plan} at={m.at} /> : null;
   if (m.from === 'patient' && m.kind === 'voice')
     return (
       <VoiceBubble
+        testId="msg-patient-voice"
         me
         clip={{ src: m.audioUrl, start: m.audioStart, duration: m.durationSec ?? 3 }}
         transcript={m.text}
@@ -196,12 +198,12 @@ export function Message({ m }: { m: ChatMessage }) {
       const med = plan?.medicines.find((x) => x.id === m.medicineId);
       if (!med) return null;
       return (
-        <Sollu mascot="happy">
+        <Sollu mascot="happy" testId="msg-answer" tone="answer">
           <b>
             {med.timing.map((t) => TIMING_ICON[t]).join('')} {med.name} · {med.food !== 'any' ? s.food[med.food] : s.timing[med.timing[0]]}
           </b>
           <div className="my-1.5">
-            <ClipChip clip={clipFor(med.sourceText, m.span ?? med.sourceSpan, visit)} seedKey={med.id + 'a'} />
+            <ClipChip testId="answer-doctor-clip" clip={clipFor(med.sourceText, m.span ?? med.sourceSpan, visit)} seedKey={med.id + 'a'} />
           </div>
           <span className="text-[11.5px] text-muted">
             {DOCTOR.short}: "{med.sourceText.replace(/[.,]+$/, '')}"
@@ -212,14 +214,14 @@ export function Message({ m }: { m: ChatMessage }) {
     }
     if (m.tone === 'emergency')
       return (
-        <Sollu>
+        <Sollu testId="msg-answer" tone="emergency">
           <b className="text-terracotta">{s.emergency}</b>
           <CallChips />
           <Ts at={m.at} />
         </Sollu>
       );
     return (
-      <Sollu>
+      <Sollu testId="msg-answer" tone="refer">
         {s.callClinic}
         <div className="mt-2 flex gap-1.5">
           <a className="chip dark" href="#clinic" onClick={(e) => e.preventDefault()}>
@@ -233,7 +235,7 @@ export function Message({ m }: { m: ChatMessage }) {
   if (m.kind === 'logged') {
     const med = plan?.medicines.find((x) => doses.find((d) => d.id === m.doseId)?.medicineId === x.id);
     return (
-      <Sollu>
+      <Sollu testId="msg-logged">
         {m.taken && med && (
           <>
             <span className="font-bold text-leaf">{s.takenLogged(med.name)}</span>

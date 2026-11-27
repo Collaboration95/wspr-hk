@@ -10,7 +10,7 @@ export function FollowUpsScreen() {
   const open = flags.filter((f) => !f.seen).length;
   return (
     <>
-      <div className="no-scrollbar flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3.5 pt-1.5">
+      <div data-testid="doctor-followups" className="no-scrollbar flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3.5 pt-1.5">
         <TopBar />
         <div>
           <div className="text-[28px] font-bold leading-[1.1]">Follow-ups</div>
@@ -21,6 +21,7 @@ export function FollowUpsScreen() {
           return (
             <div
               key={f.id}
+              data-testid="flag-card"
               className="card anim-rise flex-none"
               style={f.seen ? { opacity: 0.6 } : { background: 'var(--flag, #FBE3D9)', borderColor: '#F3C3B0' }}
             >

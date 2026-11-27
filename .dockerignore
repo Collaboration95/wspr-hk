@@ -3,3 +3,4 @@ dist
 hack
 .git
 .env
+e2e-shots

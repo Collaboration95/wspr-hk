@@ -34,6 +34,7 @@ export function VoiceBubble({
   seedKey = 'v',
   slowChip = true,
   quoteTranscript = false,
+  testId,
 }: {
   clip: Clip;
   transcript?: string;
@@ -43,13 +44,14 @@ export function VoiceBubble({
   seedKey?: string;
   slowChip?: boolean;
   quoteTranscript?: boolean;
+  testId?: string;
 }) {
   const [slow, setSlow] = useState(false);
   const rate = slow ? 0.75 : 1;
   const { playing, progress, toggle, key } = useToggle(clip, rate);
   const shown = playing ? clip.duration * progress : clip.duration;
   return (
-    <div className={`bub anim-rise ${me ? 'me' : ''}`} style={{ width: me ? '80%' : '88%' }}>
+    <div data-testid={testId} className={`bub anim-rise ${me ? 'me' : ''}`} style={{ width: me ? '80%' : '88%' }}>
       <div className="flex items-center gap-[7px]">
         <button className="playbtn h-[30px] w-[30px]" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
           <PlayIcon playing={playing} />
@@ -88,6 +90,7 @@ export function ClipChip({
   slowChip = false,
   seedKey = 'c',
   className = '',
+  testId,
 }: {
   clip: Clip;
   compact?: boolean;
@@ -97,19 +100,20 @@ export function ClipChip({
   slowChip?: boolean;
   seedKey?: string;
   className?: string;
+  testId?: string;
 }) {
   const [slow, setSlow] = useState(false);
   const { playing, progress, toggle } = useToggle(clip, slow ? 0.75 : 1);
   if (compact)
     return (
-      <button className={`clip ${className}`} style={{ padding: 3 }} onClick={toggle} aria-label={playing ? 'Pause clip' : 'Play clip'}>
+      <button data-testid={testId} className={`clip ${className}`} style={{ padding: 3 }} onClick={toggle} aria-label={playing ? 'Pause clip' : 'Play clip'}>
         <span className="playbtn h-[22px] w-[22px]">
           <PlayIcon playing={playing} size={8} />
         </span>
       </button>
     );
   return (
-    <span className={`clip ${className}`} style={label ? { padding: '3px 9px 3px 3px' } : undefined}>
+    <span data-testid={testId} className={`clip ${className}`} style={label ? { padding: '3px 9px 3px 3px' } : undefined}>
       <button className="playbtn h-[22px] w-[22px]" onClick={toggle} aria-label={playing ? 'Pause clip' : 'Play clip'}>
         <PlayIcon playing={playing} size={8} />
       </button>

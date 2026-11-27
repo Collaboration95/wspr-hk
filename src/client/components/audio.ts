@@ -57,7 +57,12 @@ export function playClip(key: string, clip: Clip, rate = 1, onEnd?: () => void):
   };
 
   if (clip.src) {
+    const isSilent = typeof window !== 'undefined' && (window as unknown as { __SOLLU_SILENT__?: boolean }).__SOLLU_SILENT__ === true;
     el = new Audio(clip.src);
+    if (isSilent) {
+      el.muted = true;
+      el.volume = 0;
+    }
     el.playbackRate = rate;
     el.preservesPitch = true;
     const go = () => {
