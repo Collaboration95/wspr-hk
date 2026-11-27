@@ -26,6 +26,7 @@ export function ClockControls() {
           return (
             <button
               key={s.label}
+              data-testid={`clock-${s.label.toLowerCase().replace(/\s+/g, '')}`}
               disabled={!sent || past || busy}
               onClick={() => advance(s.at)}
               className={`whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold transition ${

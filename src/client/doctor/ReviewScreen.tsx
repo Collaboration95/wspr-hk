@@ -52,7 +52,7 @@ function MedCard({ m }: { m: MedicineCard }) {
   };
 
   return (
-    <div className={`card anim-rise ${m.status === 'red' ? 'red' : ''}`} style={{ padding: '9px 10px' }}>
+    <div data-testid="med-card" className={`card anim-rise ${m.status === 'red' ? 'red' : ''}`} style={{ padding: '9px 10px' }}>
       <div className="flex items-center justify-between gap-2">
         <b>
           {m.name} {m.strengthMg != null && <span className="mono font-normal">{m.strengthMg} mg</span>}
@@ -124,7 +124,7 @@ export function ReviewScreen() {
         onBack={discardVisit}
         right={visit && <ClipChip clip={{ src: visit.audioUrl, duration: visit.durationSec }} label="Visit" />}
       />
-      <div className="flex min-h-0 flex-1 flex-col gap-2 px-3.5 pb-3.5 pt-1.5">
+      <div data-testid="doctor-review" className="flex min-h-0 flex-1 flex-col gap-2 px-3.5 pb-3.5 pt-1.5">
         <div className="no-scrollbar -mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1">
           <div className="sec">Medicines</div>
           {plan.medicines.map((m) => (
@@ -134,7 +134,7 @@ export function ReviewScreen() {
           {(fu.tests.length > 0 || days != null) && (
             <>
               <div className="sec">Tests &amp; review</div>
-              <div className="card flex items-center gap-2 text-[12.5px]" style={{ padding: '9px 10px' }}>
+              <div data-testid="followup-card" className="card flex items-center gap-2 text-[12.5px]" style={{ padding: '9px 10px' }}>
                 🧪 {fu.tests.map((t) => t[0].toUpperCase() + t.slice(1)).join(', ') || 'Review'}
                 <span className="flex-1" />
                 <span className="stp">
@@ -163,7 +163,7 @@ export function ReviewScreen() {
           >
             {fixing ? <LiveWaveform bars={9} height={16} barWidth={2.4} gap={2} level={getLevel('doctor')} /> : <><span className="text-terracotta">●</span> Fix</>}
           </button>
-          <button className="pill dark" style={{ flex: 2.2 }} disabled={!canSend} onClick={() => send()}>
+          <button data-testid="doctor-send" className="pill dark" style={{ flex: 2.2 }} disabled={!canSend} onClick={() => send()}>
             Send →
           </button>
         </div>

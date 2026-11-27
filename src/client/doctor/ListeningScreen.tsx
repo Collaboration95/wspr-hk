@@ -58,7 +58,7 @@ export function ListeningScreen() {
         right={<span className="mono text-[12px] text-terracotta">● {fmtDur(elapsed)}</span>}
       />
       <div className="relative flex min-h-0 flex-1 flex-col gap-2.5 px-3.5 pb-3.5 pt-1.5">
-        <div ref={scroller} className="no-scrollbar min-h-0 flex-1 overflow-y-auto text-[14.5px] leading-[1.95]">
+        <div ref={scroller} data-testid="doctor-transcript" className="no-scrollbar min-h-0 flex-1 overflow-y-auto text-[14.5px] leading-[1.95]">
           {segs.map((s, i) => (
             <span key={i}>
               {s.tag ? (
@@ -77,6 +77,7 @@ export function ListeningScreen() {
           {err && <div className="mt-2 text-[12px] text-terracotta">{err}</div>}
         </div>
         <div
+          data-testid="doctor-listening-sheet"
           className="anim-sheet -mx-3.5 -mb-3.5 flex flex-col items-center gap-2 bg-sheet px-4 pb-[18px] pt-3.5"
           style={{ borderRadius: '28px 28px 34px 34px', boxShadow: '0 -8px 24px -14px rgba(33,26,22,.35)' }}
         >

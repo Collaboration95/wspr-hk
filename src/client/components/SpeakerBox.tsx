@@ -46,9 +46,10 @@ function Box({ title, playing, children, mascot }: { title: string; playing: boo
   );
 }
 
-function PlayButton({ label, sub, playing, disabled, onPlay, onStop }: { label: string; sub: string; playing: boolean; disabled?: boolean; onPlay(): void; onStop(): void }) {
+function PlayButton({ label, sub, playing, disabled, onPlay, onStop, testId }: { label: string; sub: string; playing: boolean; disabled?: boolean; onPlay(): void; onStop(): void; testId?: string }) {
   return (
     <button
+      data-testid={testId}
       className={`flex w-full items-center gap-2 rounded-full border-1.5 px-3 py-2 text-left transition disabled:opacity-35 ${
         playing ? 'border-voice-ink bg-voice' : 'border-ink bg-ink text-cream hover:-translate-y-px'
       }`}
@@ -74,6 +75,7 @@ export function DoctorSpeaker() {
   return (
     <Box title="Speaker · doctor" playing={playing} mascot={playing ? 'listening' : sent ? 'happy' : 'idle'}>
       <PlayButton
+        testId="speaker-doctor-play"
         label="Play the doctor"
         sub={kn ? 'ಕನ್ನಡ + English · mock' : 'தமிழ் + English · 0:18'}
         playing={playing}
@@ -95,6 +97,7 @@ export function PatientSpeaker() {
   return (
     <Box title="Speaker · patient" playing={!!(playingQ || playingR)} mascot={rec ? 'listening' : 'idle'}>
       <PlayButton
+        testId="speaker-patient-question"
         label="Play the patient"
         sub={kn ? 'before or after food?' : 'முன்னாடியா, அப்புறமா?'}
         playing={!!playingQ}
@@ -103,6 +106,7 @@ export function PatientSpeaker() {
         onStop={stopRecording}
       />
       <PlayButton
+        testId="speaker-patient-reply"
         label="Play the reply"
         sub={kn ? 'taken · dizzy' : 'taken · dizzy · 9 PM'}
         playing={!!playingR}
