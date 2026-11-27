@@ -30,7 +30,7 @@ Judges don't speak Tamil and aren't doctors. So next to each phone there is a **
    - **doctor wrap-up** (Tamil + English), **patient question**, **patient reply** (taken plus dizzy);
    - optional Kannada.
 
-   The real recordings are added to `public/demo/audio/` with cached transcripts in `public/demo/transcripts/*.json`. Until then, use placeholder audio with the same filenames.
+   The real recordings are in `public/demo/audio/{doctor-wrapup-ta,patient-question-ta,patient-reply-ta}.m4a`, with cached ElevenLabs Scribe transcripts (word timestamps) in `public/demo/transcripts/*.json`.
 
 ## Stack and layout
 - React 18 + Vite + Tailwind 3 + zustand (client); Express (server, run with `tsx`); all TypeScript. A single container.
@@ -45,8 +45,7 @@ Judges don't speak Tamil and aren't doctors. So next to each phone there is a **
   | Voice pipeline | `src/client/voice/**`, `src/server/**` |
   | Brain / logic | `src/shared/{drugs,parser,confirm,answers,followup,glossary,samples}.ts`, `scripts/test-logic.ts` |
   | Demo assets | `public/demo/**` |
-  | Deploy | `deploy/**` |
-  | README / brand assets | `README.md`, `assets/**` |
+    | README / brand assets | `README.md`, `assets/**` |
 
 ## Voice pipeline contract
 - **STT:**
@@ -57,7 +56,7 @@ Judges don't speak Tamil and aren't doctors. So next to each phone there is a **
 - **Agents testing:** at most about 10 real Scribe calls in total, on short clips. Prefer cached transcripts.
 - **Clips:** the client cuts the doctor's recording into per-field clips (Web Audio decode → slice by word times → WAV blob URL).
 - **Brain:**
-  - `POST /api/parse` uses OpenAI structured output when `OPENAI_API_KEY` is set (model from `OPENAI_MODEL`); otherwise the rule parser.
+  - `POST /api/parse` uses the **rule parser by default**. OpenAI structured output runs only when `BRAIN=openai` is set.
   - It returns the `Plan` plus `sourceSpan` word indexes per field, so clips can be cut.
 
 ## Testing rules
@@ -75,4 +74,4 @@ Judges don't speak Tamil and aren't doctors. So next to each phone there is a **
   - architecture;
   - dependencies, with cost/availability risks and fallbacks.
 - A pitch deck of at most 10 slides (PDF) in the app's theme.
-- Deployed to a public HTTPS URL. HTTPS is needed for the mic.
+- Runs locally with `docker compose up`. There is no public deployment.
