@@ -31,9 +31,9 @@ export async function startVisit(source: Source) {
     onWords: (w: Utterance['words']) => live() && useStore.getState().setWords(w),
     onError: (m: string) => live() && useStore.getState().setDoctorError(m),
   };
-  cap = source === 'clip' ? captureClip(id, opts) : captureMic(opts);
-  const utt = await cap.done;
-  cap = null;
+  const mine = (cap = source === 'clip' ? captureClip(id, opts) : captureMic(opts));
+  const utt = await mine.done;
+  if (cap === mine) cap = null; // a newer visit may own `cap` by now (Reset → Play again)
   setLevel('doctor', 0);
   if (!live()) return;
   if (!utt || !utt.text.trim()) {
@@ -74,13 +74,14 @@ export function startFix() {
   stopAll();
   const st = useStore.getState();
   st.setFixing(true);
-  fixCap = captureMic({
+  const mine = (fixCap = captureMic({
     lang: st.lang,
     onLevel: (l) => setLevel('doctor', l),
     onError: (m) => useStore.getState().setDoctorError(m),
-  });
+  }));
   const e = currentEpoch();
-  fixCap.done.then((utt) => {
+  mine.done.then((utt) => {
+    if (fixCap !== mine) return setLevel('doctor', 0); // cancelled (or replaced) already
     fixCap = null;
     setLevel('doctor', 0);
     if (e !== currentEpoch()) return;

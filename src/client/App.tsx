@@ -4,7 +4,7 @@ import { Mascot } from './components/Mascot';
 import { DoctorSpeaker, PatientSpeaker } from './components/SpeakerBox';
 import { stopAll } from './components/audio';
 import { DoctorPhone } from './doctor/DoctorPhone';
-import { discardVisit } from './doctor/visitFlow';
+import { cancelFix, discardVisit } from './doctor/visitFlow';
 import { ClockControls } from './patient/ClockControls';
 import { PatientPhone } from './patient/PatientPhone';
 import { cancelRecording } from './patient/patientFlow';
@@ -19,6 +19,7 @@ const LANGS: { id: DemoLang; label: string }[] = [
 function stopEverything() {
   stopAll();
   cancelRecording();
+  cancelFix();
   if (useStore.getState().phase === 'listening') discardVisit();
 }
 

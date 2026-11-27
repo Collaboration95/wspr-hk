@@ -26,9 +26,9 @@ async function record(kind: 'question' | 'reply', source: Source): Promise<Utter
     onLevel: (l: number) => setLevel('patient', l),
     onWords: (w: Utterance['words']) => e === currentEpoch() && useStore.getState().setPatientWords(w),
   };
-  cap = source === 'clip' ? captureClip(clipId(kind, pt.lang), opts) : captureMic(opts);
-  const utt = await cap.done;
-  cap = null;
+  const mine = (cap = source === 'clip' ? captureClip(clipId(kind, pt.lang), opts) : captureMic(opts));
+  const utt = await mine.done;
+  if (cap === mine) cap = null; // a newer recording may own `cap` by now (Reset → Play again)
   setLevel('patient', 0);
   if (e !== currentEpoch()) return null;
   useStore.getState().setPatientRec(null);
