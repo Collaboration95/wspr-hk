@@ -2,6 +2,8 @@
 // Change it only in coordination: every panel depends on these shapes.
 
 export type Lang = 'ta' | 'hi' | 'en';
+/** The demo page's language picker. 'auto' lets STT detect; the demo patient defaults to Tamil. */
+export type DemoLang = 'auto' | 'ta' | 'kn';
 export type Timing = 'morning' | 'afternoon' | 'night';
 export type Food = 'before' | 'after' | 'any';
 export type CardStatus = 'unconfirmed' | 'amber' | 'red' | 'confirmed';
@@ -29,6 +31,8 @@ export interface MedicineCard {
   candidates: string[]; // top alternatives when amber
   status: CardStatus;
   issues: string[]; // human-readable reasons for amber/red, e.g. "Metformin 5000 mg is above the usual range"
+  /** Inclusive word indexes [first, last] into the visit transcript's words, for cutting the doctor's clip. */
+  sourceSpan?: [number, number];
 }
 
 export interface FollowUpCard {
@@ -38,6 +42,7 @@ export interface FollowUpCard {
   sourceText: string;
   status: CardStatus;
   issues: string[];
+  sourceSpan?: [number, number];
 }
 
 export interface Plan {
@@ -87,7 +92,33 @@ export interface FollowUpResult {
   escalate: boolean; // true → doctor dashboard alert
 }
 
-export type ChatKind = 'voice' | 'text' | 'plan' | 'reminder' | 'alert';
+/** One transcribed word with times in seconds from the start of its recording. */
+export interface Word {
+  text: string;
+  start: number;
+  end: number;
+}
+
+/** A playable stretch of a recording. No src → the UI animates a silent stand-in for `duration`. */
+export interface Clip {
+  src?: string;
+  start?: number; // seconds into src
+  end?: number;
+  duration: number; // seconds
+}
+
+/** What one recording (real mic or a demo clip through the virtual mic) produced. */
+export interface Utterance {
+  text: string;
+  words: Word[];
+  audioUrl?: string;
+  /** Where speech starts in audioUrl (seconds), when the recording has a long lead-in. */
+  audioStart?: number;
+  durationSec: number;
+  provider?: string; // 'elevenlabs' | 'cached' | 'browser' | 'mock' …
+}
+
+export type ChatKind = 'voice' | 'text' | 'plan' | 'reminder' | 'alert' | 'answer' | 'logged' | 'thanks';
 
 export interface ChatMessage {
   id: string;
@@ -97,6 +128,30 @@ export interface ChatMessage {
   text?: string;
   audioUrl?: string; // object URL for recorded audio
   doseId?: string;
+  durationSec?: number;
+  audioStart?: number;
+  /** 'answer': which card answered it, and how. */
+  medicineId?: string;
+  tone?: 'answer' | 'refer' | 'emergency';
+  /** 'logged': the dose result. */
+  taken?: boolean;
+  problem?: string; // the patient's words about a problem, in her script
+  mascot?: 'idle' | 'happy';
+}
+
+/** A follow-up problem raised to the doctor (D4). */
+export interface Flag {
+  id: string;
+  at: number; // simulated minutes
+  patientId: string;
+  patientName: string;
+  words: string; // the patient's own words, in her script
+  gloss: string; // short English gloss for the doctor, e.g. "dizzy"
+  audioUrl?: string;
+  durationSec?: number;
+  audioStart?: number;
+  doseId?: string;
+  seen: boolean;
 }
 
 /** GET /api/config */
