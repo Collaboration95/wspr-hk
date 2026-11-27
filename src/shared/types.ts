@@ -1,7 +1,9 @@
 // Shared contract between client, server and logic modules.
 // Change it only in coordination: every panel depends on these shapes.
 
-export type Lang = 'ta' | 'hi' | 'en';
+export type Lang = 'ta' | 'hi' | 'en' | 'kn';
+/** Inclusive [startWord, endWord] indexes into the STT words array. */
+export type WordSpan = [number, number];
 /** The demo page's language picker. 'auto' lets STT detect; the demo patient defaults to Tamil. */
 export type DemoLang = 'auto' | 'ta' | 'kn';
 export type Timing = 'morning' | 'afternoon' | 'night';
@@ -33,6 +35,8 @@ export interface MedicineCard {
   issues: string[]; // human-readable reasons for amber/red, e.g. "Metformin 5000 mg is above the usual range"
   /** Inclusive word indexes [first, last] into the visit transcript's words, for cutting the doctor's clip. */
   sourceSpan?: [number, number];
+  /** Per-field spans, for ▶ clips of a single field. */
+  fieldSpans?: { name?: WordSpan; strengthMg?: WordSpan; dose?: WordSpan; timing?: WordSpan; food?: WordSpan; durationDays?: WordSpan };
 }
 
 export interface FollowUpCard {
@@ -43,11 +47,14 @@ export interface FollowUpCard {
   status: CardStatus;
   issues: string[];
   sourceSpan?: [number, number];
+  fieldSpans?: { tests?: WordSpan; followUpInDays?: WordSpan };
 }
 
 export interface Plan {
   medicines: MedicineCard[];
   followUp: FollowUpCard;
+  /** The tokens the spans index (normally the STT words' text). */
+  tokens?: string[];
 }
 
 export interface Patient {
@@ -70,6 +77,13 @@ export interface PatientAnswer {
   kind: 'answer' | 'refer' | 'emergency' | 'unclear';
   reply: string; // spoken text, built from templates + confirmed fields only
   suggestions?: string[]; // tap-to-hear questions when unclear
+  cardId?: string; // 'm1' … or 'followup'
+  field?: string;
+  sourceSpan?: WordSpan; // the doctor's words that answer it (play this clip)
+  cardSourceSpan?: WordSpan;
+  sourceText?: string;
+  callClinic?: boolean;
+  emergencyNumber?: '108';
 }
 
 export type DoseStatus = 'upcoming' | 'asked' | 'taken' | 'not_yet' | 'skipped' | 'problem';
@@ -90,6 +104,11 @@ export interface FollowUpResult {
   intent: Exclude<DoseStatus, 'upcoming' | 'asked'> | 'unclear';
   reply: string; // what the agent says back
   escalate: boolean; // true → doctor dashboard alert
+  tookDose?: boolean;
+  hasProblem?: boolean;
+  severity?: 'none' | 'flag' | 'emergency';
+  emergency?: boolean;
+  symptom?: string; // short English label for the doctor's flag card
 }
 
 /** One transcribed word with times in seconds from the start of its recording. */
@@ -132,6 +151,7 @@ export interface ChatMessage {
   audioStart?: number;
   /** 'answer': which card answered it, and how. */
   medicineId?: string;
+  span?: WordSpan; // the doctor's words that answer it
   tone?: 'answer' | 'refer' | 'emergency';
   /** 'logged': the dose result. */
   taken?: boolean;
