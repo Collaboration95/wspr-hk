@@ -41,6 +41,8 @@ export async function parseVisit(utt: Utterance, clipId?: string): Promise<Plan>
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ transcript: utt.text, text: utt.text, words: utt.words }),
+      // A hung server must not leave the doctor on the thinking screen; fall back to local rules.
+      signal: AbortSignal.timeout(15_000),
     });
     if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) {
       const j = (await r.json()) as Plan | { plan: Plan };
