@@ -109,7 +109,9 @@ export function simulateSpeech(
   // Only one active simulation at a time; abort any previous run cleanly.
   if (activeSim) activeSim.abort();
 
-  const audible = opts.audible ?? true;
+  // Automated tests set window.__SOLLU_SILENT__ = true so nothing reaches the speakers.
+  const silent = typeof window !== 'undefined' && (window as unknown as { __SOLLU_SILENT__?: boolean }).__SOLLU_SILENT__ === true;
+  const audible = silent ? false : (opts.audible ?? true);
   const lang = inferLang(clipId, opts.lang);
   const playbackRate = opts.playbackRate ?? 1;
 
