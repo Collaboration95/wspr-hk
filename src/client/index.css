@@ -1,0 +1,11 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root { height: 100%; }
+body {
+  font-family: Inter, 'Noto Sans Tamil', system-ui, sans-serif;
+  background-color: #f6f7f9;
+  background-image: radial-gradient(#d9dce1 1px, transparent 1px);
+  background-size: 20px 20px;
+}
