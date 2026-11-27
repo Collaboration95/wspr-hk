@@ -60,7 +60,7 @@ export async function ask(source: Source) {
   if (e !== currentEpoch()) return;
   const s = useStore.getState();
   const a = answer(utt.text, s.sentPlan);
-  s.addMessage({ from: 'sollu', kind: 'answer', tone: a.tone, medicineId: a.tone === 'answer' ? a.medicineId : undefined, mascot: a.tone === 'answer' ? 'happy' : 'idle' });
+  s.addMessage({ from: 'sollu', kind: 'answer', tone: a.tone, medicineId: a.tone === 'answer' ? a.medicineId : undefined, span: a.tone === 'answer' ? a.span : undefined, mascot: a.tone === 'answer' ? 'happy' : 'idle' });
 }
 
 /** Speaker box "reply": fast-forwards to the night check-in first if none is open. */
@@ -107,7 +107,7 @@ function resolveDose(dose: DoseEvent, r: ReplyResult, utt: Utterance | null) {
       patientId: pt.id,
       patientName: pt.name,
       words: problemClause(words),
-      gloss: glossProblem(words),
+      gloss: r.symptom ?? glossProblem(words),
       audioUrl: utt?.audioUrl,
       audioStart: utt?.audioStart,
       durationSec: utt ? span(utt) : undefined,

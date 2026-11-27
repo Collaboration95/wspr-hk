@@ -201,7 +201,7 @@ export function Message({ m }: { m: ChatMessage }) {
             {med.timing.map((t) => TIMING_ICON[t]).join('')} {med.name} · {med.food !== 'any' ? s.food[med.food] : s.timing[med.timing[0]]}
           </b>
           <div className="my-1.5">
-            <ClipChip clip={clipFor(med.sourceText, med.sourceSpan, visit)} seedKey={med.id + 'a'} />
+            <ClipChip clip={clipFor(med.sourceText, m.span ?? med.sourceSpan, visit)} seedKey={med.id + 'a'} />
           </div>
           <span className="text-[11.5px] text-muted">
             {DOCTOR.short}: "{med.sourceText.replace(/[.,]+$/, '')}"

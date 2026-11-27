@@ -3,7 +3,7 @@
 import * as parser from '../../shared/parser';
 import * as answers from '../../shared/answers';
 import * as followup from '../../shared/followup';
-import type { Clip, DoseEvent, MedicineCard, Plan, Utterance, Word } from '../../shared/types';
+import type { Clip, DoseEvent, FollowUpResult, MedicineCard, PatientAnswer, Plan, Utterance, Word } from '../../shared/types';
 import { mockPlan, type PatientLang } from './demoData';
 
 const fn = <T>(mod: object, name: string): T | null => {
@@ -86,7 +86,7 @@ export function clipFor(sourceText: string, span: [number, number] | undefined, 
 // ---------------------------------------------------------------- patient Q&A
 
 export type AnswerResult =
-  | { tone: 'answer'; medicineId: string }
+  | { tone: 'answer'; medicineId: string; span?: [number, number] }
   | { tone: 'refer' }
   | { tone: 'emergency' };
 
@@ -96,9 +96,11 @@ const RED_FLAG = /நெஞ்சு வலி|மூச்சு|மயக்�
 export function answer(q: string, plan: Plan | null): AnswerResult {
   if (RED_FLAG.test(q)) return { tone: 'emergency' };
   try {
-    const a = fn<(q: string, p: Plan) => { kind: string }>(answers, 'answerQuestion');
+    const a = fn<(q: string, p: Plan) => PatientAnswer>(answers, 'answerQuestion');
     const r = plan && a ? a(q, plan) : null;
     if (r?.kind === 'emergency') return { tone: 'emergency' };
+    if (r?.kind === 'answer' && r.cardId && plan?.medicines.some((m) => m.id === r.cardId))
+      return { tone: 'answer', medicineId: r.cardId, span: r.sourceSpan ?? r.cardSourceSpan };
     if (r?.kind === 'refer') return { tone: 'refer' };
   } catch {
     /* fall through to the local matcher */
@@ -119,6 +121,7 @@ export interface ReplyResult {
   taken: boolean;
   later: boolean;
   problem: boolean;
+  symptom?: string; // English label for the doctor
 }
 
 /** Merge the brain's classifier with a script-aware matcher, so "taken but dizzy" logs both. */
@@ -128,13 +131,14 @@ export function classifyReply(words: string, dose: DoseEvent, lang: PatientLang)
   const later = /அப்புறம்|அப்பறம்|ஆமேலೆ|ಆಮೇಲೆ|later/.test(w) && !taken;
   const problem = /சுத்து|வலி|சரியில்ல|மயக்க|வாந்தி|ಸುತ್ತು|ನೋವು|ಸರಿ ಇಲ್ಲ|ವಾಂತಿ|dizz|pain|vomit/.test(w);
   try {
-    const c = fn<(w: string, d: DoseEvent) => { intent: string; escalate: boolean }>(followup, 'classifyFollowUp');
+    const c = fn<(w: string, d: DoseEvent) => FollowUpResult>(followup, 'classifyFollowUp');
     const r = c?.(words, dose);
     if (r)
       return {
-        taken: taken || r.intent === 'taken',
+        taken: taken || !!r.tookDose || r.intent === 'taken',
         later: later || r.intent === 'not_yet',
-        problem: problem || r.escalate || r.intent === 'problem',
+        problem: problem || !!r.hasProblem || r.escalate || r.intent === 'problem',
+        symptom: r.symptom,
       };
   } catch {
     /* local result */

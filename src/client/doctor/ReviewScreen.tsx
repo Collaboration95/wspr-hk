@@ -135,7 +135,7 @@ export function ReviewScreen() {
             <>
               <div className="sec">Tests &amp; review</div>
               <div className="card flex items-center gap-2 text-[12.5px]" style={{ padding: '9px 10px' }}>
-                🧪 {fu.tests.join(', ') || 'Review'}
+                🧪 {fu.tests.map((t) => t[0].toUpperCase() + t.slice(1)).join(', ') || 'Review'}
                 <span className="flex-1" />
                 <span className="stp">
                   <button onClick={() => stepFU(-1)} aria-label="Sooner">
