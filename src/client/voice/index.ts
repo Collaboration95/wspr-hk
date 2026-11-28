@@ -13,7 +13,6 @@
  *    const off = onLevel((lvl) => setBars(lvl)); // 0..1 live amplitude for waveforms
  *    const rec = createRecorder({
  *      lang: 'ta', // 'auto' | 'ta' | 'en' | 'kn'
- *      onInterim: (text) => setLiveText(text),
  *    });
  *    await rec.start();
  *    // ... user taps ✓ (end) ...
@@ -29,6 +28,7 @@
  *    const sim = simulateSpeech('doctor-wrapup-ta', {
  *      audible: true, // set false in automated tests
  *      onLevel: (lvl) => setBars(lvl),
+ *      onTranscribing: () => setThinking(true),
  *      onInterim: (text, words) => setLiveText(text),
  *      onFinal: (res) => handleTranscript(res),
  *    });
@@ -37,8 +37,8 @@
  *    ```
  *    Available clip IDs: 'doctor-wrapup-ta' | 'patient-question-ta' | 'patient-reply-ta' | 'doctor-wrapup-kn'
  *    - Plays `/demo/audio/<clipId>.(m4a|wav|mp3)` through Web Audio into the exact same capture + /api/stt path.
- *    - If live STT fails or is refused (501 key not set / 429 demo budget reached), seamlessly falls back to
- *      `/demo/transcripts/<clipId>.json` while streaming words out on their real timings during playback.
+ *    - The words are ElevenLabs Scribe's, live. If /api/stt fails (503 key not set / 429 demo budget reached),
+ *      the result has `serverError` and no text. There is no cached transcript.
  *
  * 3. Cut per-medicine doctor voice clips from word timestamps:
  *    ```ts
@@ -65,8 +65,8 @@ export { DEMO_CLIPS, isSimulating, simulateSpeech, stopSimulation } from './simu
 // Clip cutting (decodeAudioData + slice → WAV object URL)
 export { cutClip, cutWordSpan } from './clips';
 
-// Server STT + config + remote brain helpers
-export { classifyRemote, fetchConfig, parseRemote, sttRequest, transcribeRemote } from './api';
+// Server STT + config
+export { fetchConfig, sttRequest, transcribeRemote } from './api';
 
 // Global live level (0..1) and listening-state subscriptions
 export {
@@ -86,21 +86,6 @@ export {
   toWav16k,
   wav16kDurationSec,
 } from './wav';
-
-// Legacy-compatible single-turn listener
-export {
-  DOCTOR_LANG,
-  PATIENT_LANG,
-  SttError,
-  abortListening,
-  canListen,
-  isListening,
-  listen,
-  recordUntilStop,
-  stopListening,
-  sttSupported,
-} from './stt';
-export type { ListenOptions, ListenResult, RecognitionLang, SttErrorCode } from './stt';
 
 // Types
 export type {

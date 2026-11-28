@@ -16,20 +16,14 @@ Built for **India Runs on Voice** (Scaler × Wispr Flow, healthcare theme). *ச
 ## Quick start
 
 ```bash
+cp .env.example .env
+# Add both keys to .env: ELEVENLABS_API_KEY and OPENAI_API_KEY
 docker compose up --build
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
 
-Sollu runs out of the box with **no `.env` file and no API keys**. Demo clips use cached ElevenLabs Scribe transcripts with word timestamps, live mic falls back to browser speech recognition, and plan parsing uses the local rule-based parser.
-
-To enable live ElevenLabs Scribe v2 or OpenAI calls:
-
-```bash
-cp .env.example .env
-# Add your keys to .env (any value starting with "your-" counts as unset)
-docker compose up --build
-```
+Sollu needs **both keys**: ElevenLabs Scribe v2 does speech-to-text and OpenAI (`gpt-5-mini` structured outputs) is the brain. There is no offline mode. Without the keys the app still opens on port 3000 and shows both phones, but a banner says **"ElevenLabs key not set · OpenAI key not set"**, and **Start visit**, **Hold to ask**, the check-in mic and **▶ Play the clip** are disabled: it can't record.
 
 ---
 
@@ -37,9 +31,9 @@ docker compose up --build
 
 The page shows two phones side by side (**Patient** on the left, **Doctor** on the right), each with a small **script card** beside it. The doctor's card has one language switcher: **தமிழ் + English**, **हिन्दी + English** or **ಕನ್ನಡ + English**. It sets the patient, the transcription language and the lines to read.
 
-Read the line on the card into your own mic. If you have no mic, or don't speak the language, click **▶ Play the clip** on the card. It plays a recorded clip *and* routes that audio into the app as a virtual microphone (`<audio>` → `MediaElementAudioSourceNode` → `MediaStreamAudioDestinationNode` → the same recorder and `/api/stt` path as a real mic).
+Read the line on the card into your own mic. If you have no mic, or don't speak the language, click **▶ Play the clip** on the card. It plays a recorded clip *and* routes that audio into the app as a virtual microphone (`<audio>` → `MediaElementAudioSourceNode` → `MediaStreamAudioDestinationNode` → the same recorder and `/api/stt` path as a real mic). The clip is transcribed live by ElevenLabs Scribe, exactly like your own voice.
 
-1. **Doctor speaks:** Press **● Start visit**, read the doctor line (or click **▶ Play the clip**), then press **✓**. In Tamil, Dr. Priya talks to Lakshmi (68, BP and sugar). The doctor's phone shows the live waveform and streams the transcript in the scripts spoken (Tamil in Tamil script, English in English).
+1. **Doctor speaks:** Press **● Start visit**, read the doctor line (or click **▶ Play the clip**), then press **✓**. In Tamil, Dr. Priya talks to Lakshmi (68, BP and sugar). The doctor's phone shows the live waveform while you speak; when you stop, Scribe returns the transcript in the scripts spoken (Tamil in Tamil script, English in English) and OpenAI turns it into the plan. If the brain can't read it, the phone says *"Couldn't read that · try again"* with a retry.
 2. **Tap to fix and send:** Medicine cards appear (`Amlodipine 5 mg`, `Metformin 500 mg`, `Sugar test · 1 wk`). Adjust doses, timing pills (`☀ ◐ ☾`) or food rules by tapping (no keyboard ever opens), or hold **Fix** to speak a change. A near-miss drug name shows an amber "did you mean" card; an out-of-range dose shows red. Tap **Send →**.
 
 ![Doctor review screen showing tap-to-fix medicine cards beside the patient phone](assets/readme/demo-review.png)
@@ -60,24 +54,26 @@ The same flow runs in **हिन्दी + English** (Sharma ji) and **ಕನ�
 ```mermaid
 flowchart LR
   Mic["Real mic or ▶ Play the clip (Web Audio virtual mic)"] --> WAV["16 kHz mono WAV"]
-  WAV --> STT["POST /api/stt (Scribe v2 -> OpenAI -> 501)"]
-  STT --> Guard["Credit guard & IP rate limit"]
-  STT -. "501 / 429 fallback" .-> Cache["Cached clip JSON or browser SpeechRecognition"]
-  STT --> Brain["POST /api/parse · /classify · /answer (OpenAI if key, else rules)"]
-  Cache --> Brain
-  Brain --> Review["Doctor tap-to-fix & confirm"]
+  WAV --> Guard["Credit guard & IP rate limit"]
+  Guard --> STT["POST /api/stt (ElevenLabs Scribe v2)"]
+  STT --> Brain["POST /api/parse · /classify · /answer (OpenAI gpt-5-mini)"]
+  Brain --> Check["Rule validation: 10-drug normalise, dedupe, unsaid tests dropped"]
+  Check --> Review["Doctor tap-to-fix & confirm"]
   Review --> Clips["Web Audio clip slicer (word timestamps, no TTS)"]
   Review --> Chat["Patient chat & 9 PM check-in"]
   Clips --> Chat
   Chat -- "Symptom flag" --> Flags["Doctor Follow-ups tab"]
-  Chat -- "Red flag" --> Emergency["108 emergency banner"]
+  Chat -- "Red flag (deterministic, before OpenAI)" --> Emergency["108 emergency banner"]
 ```
 
-- **Client voice pipeline (`src/client/voice/`):** Captures either `getUserMedia` or the virtual-mic `MediaStream`, publishes live amplitude to the waveforms, resamples to 16 kHz mono WAV, and calls `/api/stt`. If the server returns `501` (no key) or `429` (budget reached), demo clips fall back to `/demo/transcripts/*.json` with real word timings, and live mic falls back to browser `SpeechRecognition`.
-- **Speech-to-text (`/api/stt?lang=ta|hi|kn|en|auto`):** The language switcher sends `tam`, `hin` or `kan` to Scribe. Provider order is **ElevenLabs Scribe v2** (with word timestamps) → **OpenAI** (`whisper-1` / `OPENAI_STT_MODEL`) → `501 key not set`.
-- **Credit guard (`src/server/creditGuard.ts`):** Checks ElevenLabs `/v1/user/subscription` at most once per minute. Above `ELEVENLABS_CREDIT_CAP` (default `20000`), `/api/stt` returns `429 demo budget reached` so the app stays on cached transcripts. Also applies an in-memory per-IP limit (`STT_RATE_LIMIT_PER_HOUR`, default `60`).
-- **Brain (`/api/parse`, `/api/classify`, `/api/answer`):** Recognises only the 10 most common primary-care medicines in India (Paracetamol, Amlodipine, Metformin, Telmisartan, Atorvastatin, Pantoprazole, Cetirizine, Azithromycin, Amoxicillin, Glimepiride), with Indian brand names (Dolo, Telma, Glycomet, …) and Tamil, Hindi and Kannada spellings (`src/shared/drugs.ts`). Ordinary words are never fuzzy-matched into drugs, and repeated mentions merge into one card. With `OPENAI_API_KEY` set, OpenAI Structured Outputs (`gpt-5-mini`, drug name constrained to the 10) parses the plan, and the rule parser fills any field it misses. Without a key, or on any error or a 10 s timeout, the rule parser (`src/shared/parser.ts`) does it all offline. Every field keeps inclusive `sourceSpan` word indexes, so its clip can be cut.
-- **Confirmed-only answers and red flags (`src/shared/answers.ts`, `src/shared/followup.ts`):** Patient Q&A answers only from doctor-confirmed fields. Unconfirmed, missing, or off-plan topics return *"Clinic-க்கு call பண்ணுங்க"*. Red flags (chest pain / *நெஞ்சு வலி*, breathing trouble / *மூச்சு திணறல்*, fainting / *மயக்கம்*) bypass any LLM and show **108** immediately.
+Both keys are required. Without one, its endpoints answer `503 key not set` and the client disables recording. On a provider error the UI says so (*"Couldn't read that · try again"*, *"Demo budget reached"*); there are no cached transcripts, no browser speech recognition and no offline parser standing in.
+
+- **Config (`GET /api/config`):** `{ stt: 'elevenlabs' | null, llm: 'openai' | null, ready, missing: [...] }`. The client reads it at boot to show the "key not set" banner and to enable or disable recording.
+- **Client voice pipeline (`src/client/voice/`):** Captures either `getUserMedia` or the virtual-mic `MediaStream`, publishes live amplitude to the waveforms, resamples to 16 kHz mono WAV, and calls `/api/stt`. The words on screen are always Scribe's.
+- **Speech-to-text (`/api/stt?lang=ta|hi|kn|en|auto`):** **ElevenLabs Scribe v2** only, with word timestamps. The language switcher sends `tam`, `hin` or `kan`. No key: `503 key not set`.
+- **Credit guard (`src/server/creditGuard.ts`):** Checks ElevenLabs `/v1/user/subscription` at most once per minute. Above `ELEVENLABS_CREDIT_CAP` (default `20000`), `/api/stt` returns `429 demo budget reached` and the app says *"Demo budget reached"*. Also applies an in-memory per-IP limit (`STT_RATE_LIMIT_PER_HOUR`, default `60`).
+- **Brain (`/api/parse`, `/api/classify`, `/api/answer`):** OpenAI Structured Outputs (`gpt-5-mini`), with the drug name constrained to the 10 most common primary-care medicines in India (Paracetamol, Amlodipine, Metformin, Telmisartan, Atorvastatin, Pantoprazole, Cetirizine, Azithromycin, Amoxicillin, Glimepiride; Indian brands and Tamil, Hindi and Kannada spellings in `src/shared/drugs.ts`). The shared rule code then validates the model's plan: it fills a field the model left empty, drops tests that were never said, normalises names to the 10 drugs, flags near-misses and out-of-range doses, and merges repeated mentions. No key: `503 key not set`. An OpenAI error or a 25 s timeout: `502`, and the UI offers a retry. Every field keeps inclusive `sourceSpan` word indexes, so its clip can be cut.
+- **Confirmed-only answers and red flags (`src/shared/answers.ts`, `src/shared/followup.ts`):** Patient Q&A answers only from doctor-confirmed fields. Unconfirmed, missing, or off-plan topics return *"Clinic-க்கு call பண்ணுங்க"*. Red flags (chest pain / *நெஞ்சு வலி*, breathing trouble / *மூச்சு திணறல்*, fainting / *மயக்கம்*) are caught by a deterministic check that runs before OpenAI and show **108** immediately.
 - **No text-to-speech (`src/client/voice/clips.ts`):** Decodes the doctor's visit audio in Web Audio (`decodeAudioData`), slices each medicine or field span by word timestamps, and produces standalone WAV blob URLs. Patients only ever hear their doctor's own recording.
 
 ---
@@ -88,9 +84,9 @@ Figures below match the pitch deck (`deck/SCRIPT.md` and `deck/src/slides/06-sta
 
 | Dependency | Role | Cost | Availability risk | Fallback |
 |---|---|---|---|---|
-| **ElevenLabs Scribe v2** | Primary STT for Tamil + English code-mix with word timestamps | $0.22–$0.40 per audio hour (~₹1 per 2-minute visit; Starter plan ~$5/month) | API outage, price change, or credit exhaustion | OpenAI STT behind the same `/api/stt` contract; `ELEVENLABS_CREDIT_CAP` cap; cached clip transcripts (demo); browser `SpeechRecognition` (free, no timestamps). Sarvam Saaras (₹0.49/min) and Wispr Flow API (currently approval-only) fit the same interface. |
-| **OpenAI API** *(optional)* | Fallback STT (`whisper-1` / `gpt-4o-transcribe`) and the structured brain (used whenever the key is set) | Pay-per-use; $0 when unset (default) | Key missing, quota limit, or upstream latency/outage | Local rule-based parser + 10-medicine list ($0, offline); cached transcripts or browser STT. |
-| **Browser APIs** | `Web Audio API` (virtual mic, level meter, clip slicing), `MediaDevices` (mic), `SpeechRecognition` (fallback STT) | $0 (runs locally in browser) | Mic permission denied; older browsers without `SpeechRecognition` | Speaker boxes run without mic access; check-in tiles (`✓ சாப்டேன்`, `⏰ அப்புறம்`, `⚠ சரியில்ல`) work without voice input. |
+| **ElevenLabs Scribe v2** | Speech-to-text for Tamil / Hindi / Kannada + English code-mix, with word timestamps | $0.22–$0.40 per audio hour (~₹1 per 2-minute visit; Starter plan ~$5/month) | API outage, price change, or credit exhaustion | None: required. `ELEVENLABS_CREDIT_CAP` (default 20000 credits) stops `/api/stt` with `429 demo budget reached` before the plan runs out. Sarvam Saaras (₹0.49/min) and Wispr Flow API (currently approval-only) fit the same `/api/stt` contract. |
+| **OpenAI API** (`gpt-5-mini`) | The brain: plan extraction, check-in reply classification, patient answers (structured outputs) | Pay-per-use, a fraction of a cent per visit | Key missing, quota limit, or upstream latency/outage | None: required. An error shows *"Couldn't read that · try again"* with a retry. Red-flag (108) detection never depends on it. |
+| **Browser APIs** | `Web Audio API` (virtual mic, level meter, clip slicing), `MediaDevices` (mic) | $0 (runs locally in browser) | Mic permission denied | **▶ Play the clip** runs without mic access; check-in tiles (`✓ சாப்டேன்`, `⏰ அப்புறம்`, `⚠ சரியில்ல`) work without voice input. |
 | **Google Fonts** | `EB Garamond`, `Figtree`, `JetBrains Mono`, `Noto Sans Tamil`, `Noto Serif Tamil`, `Noto Sans Kannada` | $0 | Blocked or offline clinic network | OS fallback serif/sans/mono and system Tamil/Kannada fonts; fonts can be self-hosted as local WOFF2 files (as in `deck/index.html`). |
 
 There is **no TTS dependency**: answers and check-in clips are cut directly from the doctor's recording, so there is zero TTS cost and zero TTS outage risk.
@@ -112,11 +108,11 @@ There is **no TTS dependency**: answers and check-in clips are cut directly from
 │   ├── BUILD.md           # Round 2 build spec and contracts
 │   └── design/            # Warm Flow design spec (DESIGN.md, screens.html, brand.html)
 ├── public/demo/
-│   ├── audio/             # Real Tamil + English demo recordings (.m4a)
-│   └── transcripts/       # Cached Scribe v2 transcripts with word timestamps (.json)
+│   └── audio/             # Demo clips played by ▶ Play the clip (Tamil recordings; Hindi, Kannada)
 ├── scripts/
+│   ├── fixtures/          # Test fixtures: recorded Scribe transcripts of the demo clips, STT samples
 │   ├── test-logic.ts      # Unit and integration suite for parser, Q&A, follow-up, and brain router
-│   └── e2e.ts             # Silent Playwright smoke test of the full demo
+│   └── e2e.ts             # Silent Playwright test of the full demo (providers stubbed, no real calls)
 ├── src/
 │   ├── client/
 │   │   ├── components/    # Mascot, PhoneFrame, ScriptCards, VoiceBubble, Waveform, bridges
@@ -127,7 +123,7 @@ There is **no TTS dependency**: answers and check-in clips are cut directly from
 │   │   ├── index.ts       # Express server (/api/health, /api/config, /api/stt, static serving)
 │   │   ├── brain.ts       # Brain router (/api/parse, /api/classify, /api/answer)
 │   │   ├── creditGuard.ts # ElevenLabs subscription cap and per-IP rate limiter
-│   │   └── providers/     # ElevenLabs Scribe, OpenAI, and fallback LLM adapters
+│   │   └── providers/     # ElevenLabs Scribe adapter
 │   └── shared/            # Types, demo scripts, rule parser, 10-drug table, confirm, answers, followup, glossary
 ├── .env.example
 ├── Dockerfile
@@ -145,28 +141,25 @@ npm run build                # Build production client into dist/client
 npm start                    # Run production Express server on PORT (default 3000)
 npm run typecheck            # Run tsc --noEmit -p tsconfig.json
 npx tsx scripts/test-logic.ts # Run brain logic and router assertion suite
-npm run test:e2e             # Silent headless Playwright run of the full two-phone demo (no keys)
+npm run test:e2e             # Silent headless Playwright run: no-key screen, then the full demo with stubbed providers
 ```
 
 ---
 
 ## Environment variables
 
-All optional. Copy [`.env.example`](.env.example) to `.env`; any value starting with `your-` counts as unset.
+Copy [`.env.example`](.env.example) to `.env`; any value starting with `your-` counts as unset. The two keys are **required**; the rest have defaults.
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `ELEVENLABS_API_KEY` | **required** | ElevenLabs Scribe v2 for `/api/stt` |
+| `OPENAI_API_KEY` | **required** | The brain: `/api/parse`, `/api/classify`, `/api/answer` |
 | `PORT` | `3000` | Server port (`docker-compose.yml` maps `3000:3000`) |
-| `ELEVENLABS_API_KEY` | unset | Turns on ElevenLabs Scribe v2 for `/api/stt` |
 | `ELEVENLABS_STT_MODEL` | `scribe_v2` | ElevenLabs STT model |
-| `ELEVENLABS_CREDIT_CAP` | `20000` | Above this many used credits, `/api/stt` returns 429 and the demo uses cached transcripts |
+| `ELEVENLABS_CREDIT_CAP` | `20000` | Above this many used credits, `/api/stt` returns `429 demo budget reached` |
 | `STT_RATE_LIMIT_PER_HOUR` | `60` | Per-IP limit on `/api/stt` |
 | `TRUST_PROXY` | `0` | Set to `1` only behind a reverse proxy, so the per-IP limit reads `X-Forwarded-For` |
-| `OPENAI_API_KEY` | unset | Fallback STT, and the structured brain |
-| `OPENAI_STT_MODEL` | `gpt-4o-transcribe` | OpenAI STT model (falls back to `whisper-1`) |
-| `OPENAI_MODEL` | `gpt-5-mini` | Model for `/api/parse`, `/api/classify`, `/api/answer` when the OpenAI brain is used |
-| `BRAIN` | auto | Unset: OpenAI if `OPENAI_API_KEY` is set, else rules. `rules` forces the offline parser |
-| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | unset | Legacy LLM adapter, used only if the brain router is not mounted |
+| `OPENAI_MODEL` | `gpt-5-mini` | Model for `/api/parse`, `/api/classify`, `/api/answer` |
 
 ---
 

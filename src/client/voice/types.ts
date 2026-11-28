@@ -12,7 +12,7 @@ export interface WordTiming {
   end: number;
 }
 
-export type SttProviderName = 'elevenlabs' | 'openai' | 'browser' | 'cache' | 'elevenlabs-cached';
+export type SttProviderName = 'elevenlabs';
 
 export interface SttResult {
   text: string;
@@ -25,7 +25,7 @@ export interface ServerSttResponse {
   text: string;
   words: WordTiming[];
   language: string;
-  provider: 'elevenlabs' | 'openai';
+  provider: 'elevenlabs';
 }
 
 export interface ServerSttError {
@@ -42,9 +42,10 @@ export type SttRequestOutcome =
   | { ok: false; error: ServerSttError };
 
 export interface VoiceServerConfig {
-  stt: 'elevenlabs' | 'openai' | null;
-  tts: null;
-  llm: 'anthropic' | 'openai' | null;
+  stt: 'elevenlabs' | null;
+  llm: 'openai' | null;
+  ready: boolean;
+  missing: string[];
   sttBudget?: {
     used: number;
     limit: number;
@@ -63,23 +64,17 @@ export interface RecordingResult extends SttResult {
   audioUrl: string;
   /** Duration of the recorded WAV in seconds. */
   durationSec: number;
-  /** Present when server STT was skipped or failed and fallback was used. */
+  /** Present when /api/stt failed (text is then empty). */
   serverError?: ServerSttError;
 }
 
 export interface RecorderOptions {
   /** Any MediaStream (real mic or virtual MediaStreamDestination.stream). Omit to open the real mic. */
   stream?: MediaStream;
-  /** Language hint for /api/stt and browser SpeechRecognition. Default 'auto'. */
+  /** Language hint for /api/stt. Default 'tam'. */
   lang?: SttLang;
   /** Live audio level 0..1 (~20 fps) for waveforms. */
   onLevel?: (level: number) => void;
-  /** Interim transcript updates from browser SpeechRecognition (when enabled). */
-  onInterim?: (text: string) => void;
-  /** Enable browser SpeechRecognition alongside recording. Defaults to true for real mic, false for custom stream. */
-  browserRecognition?: boolean;
-  /** Override BCP-47 language for browser SpeechRecognition (e.g. 'ta-IN', 'en-IN', 'kn-IN'). */
-  recognitionLang?: string;
   /** Send 16 kHz WAV to POST /api/stt on stop(). Default true. */
   transcribeOnStop?: boolean;
   /** Hard safety cap in ms. Default 120_000 (2 min). */
@@ -111,14 +106,14 @@ export interface SimulateSpeechOptions {
   lang?: SttLang;
   /** Live audio level 0..1 from the playing clip routed through Web Audio. */
   onLevel?: (level: number) => void;
-  /** Word-by-word interim transcript streamed on real word timings while the audio plays. */
+  /** Scribe's words for the clip, once /api/stt returns. */
   onInterim?: (text: string, words?: WordTiming[]) => void;
-  /** Called once playback & transcription (or cached fallback) completes. */
+  /** Playback finished; the recording is on its way to /api/stt. */
+  onTranscribing?: () => void;
+  /** Called once playback & transcription complete. */
   onFinal?: (result: SimulationResult) => void;
   /** Play audio through speakers in addition to feeding the virtual mic. Default true. */
   audible?: boolean;
-  /** Skip /api/stt and use cached transcript directly (still feeds virtual mic for live waveform). Default false. */
-  forceCache?: boolean;
   /** Playback rate multiplier (e.g. 1.0). Default 1. */
   playbackRate?: number;
   /** Optional AbortSignal to stop playback early. */
@@ -127,12 +122,11 @@ export interface SimulateSpeechOptions {
 
 export interface SimulationResult extends RecordingResult {
   clipId: string;
-  usedCache: boolean;
   sourceAudioUrl: string;
 }
 
 export interface SimulationHandle extends Promise<SimulationResult> {
-  /** Stop playback early and finalize transcription/fallback. */
+  /** Stop playback early and transcribe what played so far. */
   stop(): void;
   /** Abort playback immediately without calling onFinal. */
   abort(): void;

@@ -1,6 +1,6 @@
-// Client HTTP helpers for /api/stt, /api/config, and brain endpoints (/api/parse, /api/classify).
-// No TTS endpoints exist (Sollu uses only doctor voice recordings and sliced clips).
-import type { DoseEvent, FollowUpResult, Lang, Plan } from '../../shared/types';
+// Client HTTP helpers for /api/stt (ElevenLabs Scribe) and /api/config. The brain calls live in
+// components/brainBridge.ts. No TTS endpoints exist (Sollu uses only doctor voice recordings and sliced clips).
+import type { Lang } from '../../shared/types';
 import type {
   ServerSttResponse,
   SttLang,
@@ -31,25 +31,6 @@ function combineSignals(timeoutMs: number, external?: AbortSignal): AbortSignal 
   if (!external) return timeout;
   if (typeof AbortSignal.any === 'function') return AbortSignal.any([timeout, external]);
   return external;
-}
-
-async function postJson<T>(url: string, body: unknown, timeoutMs: number): Promise<T | null> {
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) {
-      if (res.status !== 501) console.warn(`[api] ${url} → ${res.status}`);
-      return null;
-    }
-    return (await res.json()) as T;
-  } catch (e) {
-    console.warn(`[api] ${url} failed`, e);
-    return null;
-  }
 }
 
 /** Fetch active server provider config and ElevenLabs budget status. */
@@ -91,7 +72,7 @@ export async function sttRequest(
       } catch {
         /* ignore non-JSON error body */
       }
-      const keyNotSet = res.status === 501;
+      const keyNotSet = res.status === 503;
       const budgetReached = res.status === 429 && errMsg.toLowerCase().includes('budget');
       const rateLimited = res.status === 429 && !budgetReached;
       if (!keyNotSet && !budgetReached) {
@@ -127,7 +108,7 @@ export async function sttRequest(
         text: typeof raw.text === 'string' ? raw.text.trim() : '',
         words,
         language: typeof raw.language === 'string' ? raw.language : qLang,
-        provider: raw.provider === 'openai' ? 'openai' : 'elevenlabs',
+        provider: 'elevenlabs',
       },
     };
   } catch (e) {
@@ -140,23 +121,11 @@ export async function sttRequest(
   }
 }
 
-/** Convenience wrapper over sttRequest returning the response or null on any error/501/429. */
+/** Convenience wrapper over sttRequest returning the response or null on any error. */
 export async function transcribeRemote(
   wav: Blob,
   lang: SttLang | Lang = 'tam',
 ): Promise<ServerSttResponse | null> {
   const out = await sttRequest(wav, lang);
   return out.ok ? out.data : null;
-}
-
-/** LLM plan parse (already passed through normalizePlan on the server). */
-export async function parseRemote(transcript: string): Promise<Plan | null> {
-  const plan = await postJson<Plan>('/api/parse', { transcript }, 45_000);
-  return plan && Array.isArray(plan.medicines) && plan.followUp ? plan : null;
-}
-
-/** LLM classification of a patient's reply to a reminder. */
-export async function classifyRemote(words: string, dose: DoseEvent): Promise<FollowUpResult | null> {
-  const r = await postJson<FollowUpResult>('/api/classify', { words, dose }, 20_000);
-  return r && typeof r.intent === 'string' ? r : null;
 }

@@ -1,7 +1,9 @@
 // Patient side: hold-to-ask questions, check-in replies (voice or tile), and flags to the doctor.
+// Voice goes to Scribe, then /api/answer or /api/classify (OpenAI). A failure shows a short line with
+// ↻ Try again above the ask bar; there is no local stand-in. Without both keys nothing here starts.
 import type { DoseEvent, Utterance } from '../../shared/types';
 import { stopAll } from '../components/audio';
-import { answer, classifyReply, type ReplyResult } from '../components/brainBridge';
+import { answer, brainErrorText, classifyReply, type ReplyResult } from '../components/brainBridge';
 import { clipId, glossProblem, patientFor, problemClause } from '../components/demoData';
 import { strings } from '../components/i18n';
 import { setLevel } from '../components/levelBus';
@@ -16,8 +18,9 @@ export const isRecording = () => !!useStore.getState().patientRec;
 
 async function record(kind: 'question' | 'reply', source: Source): Promise<Utterance | null> {
   const st = useStore.getState();
-  if (st.patientRec) return null;
+  if (st.patientRec || !st.config.ready) return null;
   stopAll();
+  st.setPatientError(null);
   const pt = patientFor(st.lang);
   const e = currentEpoch();
   st.setPatientRec({ kind, source, startedAt: performance.now() });
@@ -25,6 +28,7 @@ async function record(kind: 'question' | 'reply', source: Source): Promise<Utter
     lang: st.lang,
     onLevel: (l: number) => setLevel('patient', l),
     onWords: (w: Utterance['words']) => e === currentEpoch() && useStore.getState().setPatientWords(w),
+    onError: (m: string) => e === currentEpoch() && useStore.getState().setPatientError({ text: m }),
   };
   const mine = (cap = source === 'clip' ? captureClip(clipId(kind, pt.lang), opts) : captureMic(opts));
   const utt = await mine.done;
@@ -55,16 +59,25 @@ export async function ask(source: Source) {
   const utt = await record('question', source);
   if (!utt) return;
   addPatientVoice(utt);
+  await answerFor(utt);
+}
+
+async function answerFor(utt: Utterance) {
   const e = currentEpoch();
-  await wait(700);
+  useStore.getState().setPatientError(null);
+  const [a] = await Promise.all([
+    answer(utt.text, useStore.getState().sentPlan, patientFor(useStore.getState().lang).lang).catch((err: unknown) => err as Error),
+    wait(700),
+  ]);
   if (e !== currentEpoch()) return;
   const s = useStore.getState();
-  const a = answer(utt.text, s.sentPlan);
+  if (a instanceof Error) return s.setPatientError({ text: brainErrorText(a), retry: () => void answerFor(utt) });
   s.addMessage({ from: 'sollu', kind: 'answer', tone: a.tone, medicineId: a.tone === 'answer' ? a.medicineId : undefined, span: a.tone === 'answer' ? a.span : undefined, mascot: a.tone === 'answer' ? 'happy' : 'idle' });
 }
 
 /** Speaker box "reply": fast-forwards to the night check-in first if none is open. */
 export async function reply(source: Source) {
+  if (!useStore.getState().config.ready) return;
   const e = currentEpoch();
   let dose = pendingDose();
   if (!dose) {
@@ -80,10 +93,17 @@ export async function reply(source: Source) {
   const utt = await record('reply', source);
   if (!utt) return;
   addPatientVoice(utt);
+  await classifyFor(dose, utt);
+}
+
+async function classifyFor(dose: DoseEvent, utt: Utterance) {
+  const e = currentEpoch();
+  useStore.getState().setPatientError(null);
   const pt = patientFor(useStore.getState().lang);
-  await wait(700);
+  const [r] = await Promise.all([classifyReply(utt.text, dose, pt.lang).catch((err: unknown) => err as Error), wait(700)]);
   if (e !== currentEpoch()) return;
-  resolveDose(dose, classifyReply(utt.text, dose, pt.lang), utt);
+  if (r instanceof Error) return useStore.getState().setPatientError({ text: brainErrorText(r), retry: () => void classifyFor(dose, utt) });
+  resolveDose(dose, r, utt);
 }
 
 /** A check-in tile tap. */
