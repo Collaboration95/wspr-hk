@@ -37,7 +37,8 @@ for (const [id, text] of todo) {
   const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${n.voice_id}?output_format=mp3_44100_128`, {
     method: 'POST',
     headers: { 'xi-api-key': key, 'content-type': 'application/json', accept: 'audio/mpeg' },
-    body: JSON.stringify({ text, model_id: n.model_id, language_code: 'en', voice_settings: n.voice_settings }),
+    // No language_code: lines may hold a native-script word (ಕನ್ನಡ) so it is said the native way, not as "Canada".
+    body: JSON.stringify({ text, model_id: n.model_id, voice_settings: n.voice_settings }),
   });
   if (!res.ok) throw new Error(`[tts] ${id}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
   fs.writeFileSync(path.join(VO_DIR, `${id}.mp3`), Buffer.from(await res.arrayBuffer()));
