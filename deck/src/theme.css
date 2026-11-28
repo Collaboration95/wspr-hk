@@ -70,3 +70,19 @@ h2 i,h1 i{font-style:italic}
 
 .src{font:500 22px/1.3 var(--m);letter-spacing:-.01em;opacity:.75}
 .kick{font:600 24px/1 var(--m);letter-spacing:.06em;text-transform:uppercase}
+
+/* print/PDF: the flat equivalents (base.css strips every soft shadow). A 1.5 px ink-line border plus a solid,
+   zero-blur offset, which Chromium writes as a plain vector shape, never a soft mask. */
+html.print .card{border:1.5px solid var(--line);box-shadow:0 8px 0 rgba(33,26,22,.22)!important}
+html.print .vb{border:1.5px solid rgba(110,74,158,.35);box-shadow:0 8px 0 rgba(33,26,22,.22)!important}
+html.print .ghost{border:1.5px solid var(--on-line)}
+html.print .phone.app>img{box-shadow:0 10px 0 rgba(20,10,6,.28)!important}
+@media print{
+  .card{border:1.5px solid var(--line);box-shadow:0 8px 0 rgba(33,26,22,.22)!important}
+  .vb{border:1.5px solid rgba(110,74,158,.35);box-shadow:0 8px 0 rgba(33,26,22,.22)!important}
+  .ghost{border:1.5px solid var(--on-line)}
+  .phone.app>img{box-shadow:0 10px 0 rgba(20,10,6,.28)!important}
+}
+
+/* readability: bigger body copy, looser lines */
+p,li{line-height:1.42}

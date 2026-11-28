@@ -188,4 +188,18 @@ html.print .slide{position:relative;visibility:visible;break-after:page;page-bre
   .slide{position:relative;visibility:visible;break-after:page;page-break-after:always}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact;animation:none!important;transition:none!important}
 }
+/* PDF viewers (Quartz/Preview, pdf.js, PDFium) disagree on Chromium's soft-mask output: blurred box-shadows become
+   300 ppi grey JPEG masks that Preview paints as dark slabs, and blend modes / backdrop blur flatten unpredictably.
+   So the print state is flat: no blur, no blend, no soft shadows. Components opt back in to a solid, zero-blur
+   offset (vector) below or in theme.css. */
+html.print *,html.print *::before,html.print *::after{box-shadow:none!important;text-shadow:none!important;filter:none!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;mix-blend-mode:normal!important}
+html.print .slide{isolation:auto}
+html.print .slide::after{display:none}
+@media print{
+  *,*::before,*::after{box-shadow:none!important;text-shadow:none!important;filter:none!important;
+    -webkit-backdrop-filter:none!important;backdrop-filter:none!important;mix-blend-mode:normal!important}
+  .slide{isolation:auto}
+  .slide::after{display:none}
+}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
