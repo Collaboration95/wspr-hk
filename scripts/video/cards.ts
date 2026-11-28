@@ -3,12 +3,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { ROOT } from './common';
+import { DEMO_LANG, ROOT } from './common';
 
 const icon = () => `data:image/png;base64,${fs.readFileSync(path.join(ROOT, 'assets/mascot/icon.png')).toString('base64')}`;
 
 const BASE = `
-<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500&family=Figtree:wght@500;600;700&family=JetBrains+Mono:wght@500&family=Noto+Sans+Tamil:wght@500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500&family=Figtree:wght@500;600;700&family=JetBrains+Mono:wght@500&family=Noto+Sans+Tamil:wght@500;600&family=Noto+Sans+Devanagari:wght@500;600&display=swap" rel="stylesheet">
 <style>
   html, body { margin: 0; width: 1920px; height: 1080px; }
   body { background: #FFF6E5; color: #211A16; font-family: Figtree, 'Noto Sans Tamil', system-ui, sans-serif;
@@ -27,13 +27,13 @@ const CARDS: Record<string, string> = {
     <img class="icon" src="${icon()}" width="220" height="220">
     <div class="name" style="margin-top:30px">Sollu</div>
     <div class="tag"><b>No more missed doses.</b></div>
-    <div class="ta">சொல்லு · "say it"</div>
+    ${DEMO_LANG === 'hi' ? '' : '<div class="ta">சொல்லு · "say it"</div>'}
     <div class="band"></div>`,
   problem: `
     <div style="display:flex;gap:90px;align-items:flex-start">
       <div style="width:760px">
         <div class="lab">In the clinic</div>
-        <div class="said">Amlodipine five காலையில ஒண்ணு, Metformin five hundred night-ல சாப்பிட்டுட்டு அப்புறம் ஒண்ணு…</div>
+        <div class="said">${DEMO_LANG === 'hi' ? 'Amlodipine five सुबह एक। Metformin five hundred रात को खाने के बाद एक…' : 'Amlodipine five காலையில ஒண்ணு, Metformin five hundred night-ல சாப்பிட்டுட்டு அப்புறம் ஒண்ணு…'}</div>
       </div>
       <div style="width:520px">
         <div class="lab">At home</div>
@@ -42,7 +42,7 @@ const CARDS: Record<string, string> = {
     </div>
     <style>
       .lab { font: 600 26px/1 Figtree; letter-spacing: .14em; text-transform: uppercase; color: #8C8073; margin-bottom: 26px; }
-      .said { background: #EEDCFF; color: #3d2a5c; font: 500 44px/1.45 Figtree, 'Noto Sans Tamil'; padding: 38px 44px; border-radius: 40px 40px 40px 10px; }
+      .said { background: #EEDCFF; color: #3d2a5c; font: 500 44px/1.45 Figtree, 'Noto Sans Tamil', 'Noto Sans Devanagari'; padding: 38px 44px; border-radius: 40px 40px 40px 10px; }
       .slip { background: #FFFDF8; box-shadow: 0 0 0 2px #EADFCC, 0 18px 40px -24px rgba(33,26,22,.4); padding: 40px 48px; transform: rotate(-2deg);
         font: 500 40px/1.35 'JetBrains Mono', monospace; color: #4a4038; }
     </style>
@@ -56,7 +56,6 @@ const CARDS: Record<string, string> = {
       <div><span>Speech</span>ElevenLabs Scribe</div>
       <div><span>Plan</span>OpenAI gpt-5-mini</div>
     </div>
-    <div class="mono run">cp .env.example .env  ·  add both keys  ·  docker compose up</div>
     <style>
       .rows { display: flex; gap: 28px; margin-top: 70px; }
       .rows div { background: #FFFDF8; box-shadow: 0 0 0 2px #EADFCC; border-radius: 999px; padding: 22px 36px; font: 600 42px/1 Figtree; }

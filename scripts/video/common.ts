@@ -9,6 +9,8 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const MAIN = path.dirname(path.resolve(ROOT, execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: ROOT }).toString().trim()));
 /** Media and work files live outside git: VIDEO_DIR, default hack/round2/video of the main checkout. */
 export const VIDEO_DIR = path.resolve(process.env.VIDEO_DIR ?? path.join(MAIN, 'hack/round2/video'));
+/** The language mix the main demo flow runs in (DEMO_LANG=ta|hi). Use a separate VIDEO_DIR per language. */
+export const DEMO_LANG: 'ta' | 'hi' = process.env.DEMO_LANG === 'hi' ? 'hi' : 'ta';
 export const VO_DIR = path.join(VIDEO_DIR, 'vo2');
 export const NARRATION = path.join(VIDEO_DIR, 'narration.json');
 /** The .env with the real keys (never printed or copied): ENV_FILE, default the main checkout's .env. */
