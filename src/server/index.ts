@@ -104,7 +104,7 @@ export async function createApp(): Promise<express.Express> {
   });
 
   /**
-   * POST /api/stt?lang=auto|ta|en|kn
+   * POST /api/stt?lang=auto|ta|en|hi|kn (or Scribe codes tam|eng|hin|kan)
    * Body: raw 16 kHz mono WAV bytes (Content-Type: audio/wav or application/octet-stream)
    * Returns: { text, words: [{ text, start, end }], language, provider }
    */

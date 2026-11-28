@@ -44,6 +44,8 @@ const BCP47_BY_LANG: Record<SttLang, string> = {
   tam: 'ta-IN',
   en: 'en-IN',
   eng: 'en-IN',
+  hi: 'hi-IN',
+  hin: 'hi-IN',
   kn: 'kn-IN',
   kan: 'kn-IN',
 };

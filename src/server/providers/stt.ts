@@ -5,7 +5,7 @@ import { BudgetExceededError, checkElevenLabsBudget, markElevenLabsBudgetStale }
 import { ProviderError, env, fetchOk } from '../env';
 import { openaiStt } from './openai';
 
-export type SttLang = 'auto' | 'ta' | 'tam' | 'en' | 'eng' | 'kn' | 'kan';
+export type SttLang = 'auto' | 'ta' | 'tam' | 'en' | 'eng' | 'hi' | 'hin' | 'kn' | 'kan';
 export type SttProvider = 'elevenlabs' | 'openai';
 
 export interface SttWord {
@@ -40,6 +40,8 @@ const TO_SCRIBE_LANG: Record<Exclude<SttLang, 'auto'>, string> = {
   tam: 'tam',
   en: 'eng',
   eng: 'eng',
+  hi: 'hin',
+  hin: 'hin',
   kn: 'kan',
   kan: 'kan',
 };
@@ -52,6 +54,8 @@ export function parseSttLang(v: unknown): SttLang {
     v === 'tam' ||
     v === 'en' ||
     v === 'eng' ||
+    v === 'hi' ||
+    v === 'hin' ||
     v === 'kn' ||
     v === 'kan'
   ) {
