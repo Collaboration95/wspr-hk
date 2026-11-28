@@ -9,6 +9,7 @@ export function TodayScreen() {
   const lang = useStore((s) => s.lang);
   const sent = useStore((s) => !!s.sentPlan);
   const err = useStore((s) => s.doctorError);
+  const ready = useStore((s) => s.config.ready);
   const active = patientFor(lang);
 
   return (
@@ -44,8 +45,8 @@ export function TodayScreen() {
         })}
         <div className="flex-1" />
         {err && <div className="text-center text-[11px] text-terracotta">{err}</div>}
-        <button data-testid="start-visit" className="pill dark mb-3" onClick={() => startVisit('mic')} disabled={sent}>
-          <span className="text-terracotta">●</span> Start visit · {active.name}
+        <button data-testid="start-visit" className="pill dark mb-3" onClick={() => startVisit('mic')} disabled={sent || !ready}>
+          <span className="text-terracotta">●</span> Start visit · {ready ? active.name : 'key not set'}
         </button>
       </div>
       <TabBar />

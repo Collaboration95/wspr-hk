@@ -33,13 +33,15 @@ import {
 import { SAMPLE_PLANS } from '../src/shared/samples';
 import type { DoseEvent, Patient, Plan, Word } from '../src/shared/types';
 import {
-  answerWithFallback,
-  classifyWithFallback,
+  answerWithOpenAI,
+  BrainKeyMissingError,
+  brainKeySet,
+  BrainUpstreamError,
+  classifyWithOpenAI,
   createBrainRouter,
-  isOpenAiBrainEnabled,
   MEDICINE_NAME_ENUM,
   PARSE_JSON_SCHEMA,
-  parseWithFallback,
+  parseWithOpenAI,
 } from '../src/server/brain';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -334,7 +336,7 @@ async function run() {
     assert.equal(p.followUp.followUpInDays, 14);
   });
 
-  console.log('\n4. Demo Transcripts (public/demo/transcripts/*-{ta,hi,kn}.json)');
+  console.log('\n4. Demo Transcripts (scripts/fixtures/transcripts/*-{ta,hi,kn}.json)');
 
   interface DemoTranscript {
     text: string;
@@ -343,9 +345,9 @@ async function run() {
   }
 
   await test('demo ta: doctor-wrapup, patient-question, patient-reply', () => {
-    const doc = loadJson<DemoTranscript>('public/demo/transcripts/doctor-wrapup-ta.json');
-    const q = loadJson<DemoTranscript>('public/demo/transcripts/patient-question-ta.json');
-    const r = loadJson<DemoTranscript>('public/demo/transcripts/patient-reply-ta.json');
+    const doc = loadJson<DemoTranscript>('scripts/fixtures/transcripts/doctor-wrapup-ta.json');
+    const q = loadJson<DemoTranscript>('scripts/fixtures/transcripts/patient-question-ta.json');
+    const r = loadJson<DemoTranscript>('scripts/fixtures/transcripts/patient-reply-ta.json');
 
     const tokens = doc.words.map((w) => w.text);
     const plan = parsePlan(doc.text, doc.words, 'ta');
@@ -391,9 +393,9 @@ async function run() {
   });
 
   await test('demo hi: doctor-wrapup, patient-question, patient-reply', () => {
-    const doc = loadJson<DemoTranscript>('public/demo/transcripts/doctor-wrapup-hi.json');
-    const q = loadJson<DemoTranscript>('public/demo/transcripts/patient-question-hi.json');
-    const r = loadJson<DemoTranscript>('public/demo/transcripts/patient-reply-hi.json');
+    const doc = loadJson<DemoTranscript>('scripts/fixtures/transcripts/doctor-wrapup-hi.json');
+    const q = loadJson<DemoTranscript>('scripts/fixtures/transcripts/patient-question-hi.json');
+    const r = loadJson<DemoTranscript>('scripts/fixtures/transcripts/patient-reply-hi.json');
 
     const tokens = doc.words.map((w) => w.text);
     const plan = parsePlan(doc.text, doc.words, 'hi');
@@ -436,9 +438,9 @@ async function run() {
   });
 
   await test('demo kn: doctor-wrapup, patient-question, patient-reply', () => {
-    const doc = loadJson<DemoTranscript>('public/demo/transcripts/doctor-wrapup-kn.json');
-    const q = loadJson<DemoTranscript>('public/demo/transcripts/patient-question-kn.json');
-    const r = loadJson<DemoTranscript>('public/demo/transcripts/patient-reply-kn.json');
+    const doc = loadJson<DemoTranscript>('scripts/fixtures/transcripts/doctor-wrapup-kn.json');
+    const q = loadJson<DemoTranscript>('scripts/fixtures/transcripts/patient-question-kn.json');
+    const r = loadJson<DemoTranscript>('scripts/fixtures/transcripts/patient-reply-kn.json');
 
     const tokens = doc.words.map((w) => w.text);
     const plan = parsePlan(doc.text, doc.words, 'kn');
@@ -601,7 +603,7 @@ async function run() {
   console.log('\n8. Patient Q&A & Follow-Up (ta / hi / kn + 108 Red Flags)');
 
   await test('refuses unconfirmed cards and triggers 108 emergencies across ta/hi/kn/en', () => {
-    const docTa = loadJson<DemoTranscript>('public/demo/transcripts/doctor-wrapup-ta.json');
+    const docTa = loadJson<DemoTranscript>('scripts/fixtures/transcripts/doctor-wrapup-ta.json');
     const unconfirmed = parsePlan(docTa.text, docTa.words, 'ta');
     const ref = answerQuestion('Night tablet சாப்பாட்டுக்கு முன்னாடியா அப்புறமா?', unconfirmed);
     assert.equal(ref.kind, 'refer');
@@ -630,7 +632,7 @@ async function run() {
   });
 
   await test('handles Hindi/Tamil/Kannada follow-up replies, reminders, and understanding check', () => {
-    const docHi = loadJson<DemoTranscript>('public/demo/transcripts/doctor-wrapup-hi.json');
+    const docHi = loadJson<DemoTranscript>('scripts/fixtures/transcripts/doctor-wrapup-hi.json');
     const planHi = confirmAll(parsePlan(docHi.text, docHi.words, 'hi'));
     const doses = buildDoseSchedule(planHi, 10 * 60 + 30);
     const nightDose = doses.find((d) => d.medicineName === 'Metformin' && d.timing === 'night')!;
@@ -674,32 +676,21 @@ async function run() {
     assert.deepEqual(findTerms('Take 1 tablet OD after food'), ['OD']);
   });
 
-  console.log('\n10. Server Brain (auto OpenAI when keyed, BRAIN=rules override, 10-drug enum schema, dedupe, fallback)');
+  console.log('\n10. Server Brain (OpenAI required: key not set → 503, OpenAI error → 502, red-flag safety layer, 10-drug enum, dedupe)');
 
-  await test('BRAIN mode resolution: unset+key => OpenAI; BRAIN=rules+key => rules; no key => rules', async () => {
-    assert.equal(isOpenAiBrainEnabled({ getEnv: () => undefined }), false);
-    assert.equal(
-      isOpenAiBrainEnabled({ getEnv: (k) => (k === 'OPENAI_API_KEY' ? 'sk-test-placeholder' : undefined) }),
-      true,
-    );
-    assert.equal(
-      isOpenAiBrainEnabled({
-        getEnv: (k) => (k === 'OPENAI_API_KEY' ? 'sk-test-placeholder' : k === 'BRAIN' ? 'rules' : undefined),
-      }),
-      false,
-    );
+  const KEY = (k: string) => (k === 'OPENAI_API_KEY' ? 'sk-test-placeholder' : undefined);
+  const NO_KEY = () => undefined;
+  const mustNotFetch: typeof fetch = async () => {
+    throw new Error('must not call OpenAI');
+  };
 
-    let fetchCalled = false;
-    const mockFetch: typeof fetch = async () => {
-      fetchCalled = true;
-      throw new Error('must not call OpenAI when BRAIN=rules');
-    };
-    const parsed = await parseWithFallback('Amlodipine 5 morning', undefined, {
-      fetchImpl: mockFetch,
-      getEnv: (k) => (k === 'OPENAI_API_KEY' ? 'sk-test-placeholder' : k === 'BRAIN' ? 'rules' : undefined),
-    });
-    assert.equal(parsed.provider, 'rules');
-    assert.equal(fetchCalled, false);
+  await test('no OPENAI_API_KEY → BrainKeyMissingError from parse, classify and answer, with no network call', async () => {
+    assert.equal(brainKeySet({ getEnv: NO_KEY }), false);
+    assert.equal(brainKeySet({ getEnv: KEY }), true);
+    const opts = { fetchImpl: mustNotFetch, getEnv: NO_KEY };
+    await assert.rejects(parseWithOpenAI('Amlodipine 5 morning', undefined, opts), BrainKeyMissingError);
+    await assert.rejects(classifyWithOpenAI('சாப்டேன்', undefined, opts), BrainKeyMissingError);
+    await assert.rejects(answerWithOpenAI('night tablet?', parsePlan(SAMPLE_PLANS[0]), opts), BrainKeyMissingError);
   });
 
   await test('OpenAI structured output enforces 10-drug + unknown enum, turns unknown+heardName into amber, and dedupes', async () => {
@@ -771,7 +762,7 @@ async function run() {
       );
     };
 
-    const parsed = await parseWithFallback(
+    const parsed = await parseWithOpenAI(
       'Amlodipine, Amlodipine 5 morning glyburide 1 morning before food sugar test next week',
       undefined,
       {
@@ -792,86 +783,74 @@ async function run() {
     assert.ok(parsed.medicines[1].candidates.includes('Glimepiride'));
   });
 
-  await test('falls back cleanly to rules on OpenAI HTTP error or timeout across parse, classify, answer', async () => {
+  await test('OpenAI HTTP error or timeout → BrainUpstreamError (no rules stand-in) across parse, classify, answer', async () => {
     const failingFetch: typeof fetch = async () => new Response('upstream error', { status: 502 });
-    const getEnv = (k: string) => (k === 'OPENAI_API_KEY' ? 'sk-test-placeholder' : undefined);
-
-    const docHi = loadJson<DemoTranscript>('public/demo/transcripts/doctor-wrapup-hi.json');
-    const parsed = await parseWithFallback(docHi.text, docHi.words, { fetchImpl: failingFetch, getEnv }, 'hi');
-    assert.equal(parsed.provider, 'rules');
-    assert.equal(parsed.medicines.length, 2);
-
-    const classified = await classifyWithFallback('Tablet रात को ले ली पर थोड़ा चक्कर आ रहा है।', undefined, {
-      fetchImpl: failingFetch,
-      getEnv,
-    }, 'hi');
-    assert.equal(classified.provider, 'rules');
-    assert.equal(classified.intent, 'problem');
-    assert.equal(classified.tookDose, true);
-
-    const confirmed = confirmAll(parsed);
-    const ans = await answerWithFallback(
-      'Night वाली tablet खाने से पहले लेनी है या बाद में?',
-      confirmed,
-      { fetchImpl: failingFetch, getEnv },
-      'hi',
-    );
-    assert.equal(ans.provider, 'rules');
-    assert.equal(ans.kind, 'answer');
-    assert.equal(ans.cardId, 'm2');
+    const timeoutFetch: typeof fetch = async () => {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    };
+    const docHi = loadJson<DemoTranscript>('scripts/fixtures/transcripts/doctor-wrapup-hi.json');
+    for (const fetchImpl of [failingFetch, timeoutFetch]) {
+      const opts = { fetchImpl, getEnv: KEY };
+      await assert.rejects(parseWithOpenAI(docHi.text, docHi.words, opts, 'hi'), BrainUpstreamError);
+      await assert.rejects(classifyWithOpenAI('Tablet रात को ले ली पर थोड़ा चक्कर आ रहा है।', undefined, opts, 'hi'), BrainUpstreamError);
+      const confirmed = confirmAll(parsePlan(docHi.text, docHi.words, 'hi'));
+      await assert.rejects(
+        answerWithOpenAI('Night वाली tablet खाने से पहले लेनी है या बाद में?', confirmed, opts, 'hi'),
+        BrainUpstreamError,
+      );
+    }
   });
 
-  await test('Express router accepts { transcript, text, words (0 timings), lang } and never returns 501 without keys', async () => {
-    const app = express();
-    app.use('/api', createBrainRouter({ getEnv: () => undefined }));
-    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
-      const s = app.listen(0, '127.0.0.1', () => resolve(s));
-    });
+  await test('red flags get 108 from the deterministic safety layer, before and without OpenAI', async () => {
+    const opts = { fetchImpl: mustNotFetch, getEnv: KEY };
+    const c = await classifyWithOpenAI('நெஞ்சு வலிக்குது, மூச்சு விட முடியல', undefined, opts, 'ta');
+    assert.equal(c.provider, 'safety');
+    assert.equal(c.emergency, true);
+    const a = await answerWithOpenAI('chest pain after the tablet', confirmAll(parsePlan(SAMPLE_PLANS[0])), opts, 'ta');
+    assert.equal(a.provider, 'safety');
+    assert.equal(a.kind, 'emergency');
+  });
+
+  await test('Express router: 503 "key not set" without OPENAI_API_KEY, 502 on an OpenAI error, 400 on a bad body', async () => {
+    const listen = async (router: ReturnType<typeof createBrainRouter>) => {
+      const app = express();
+      app.use('/api', router);
+      const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+        const s = app.listen(0, '127.0.0.1', () => resolve(s));
+      });
+      return { server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/api` };
+    };
+    const post = (url: string, body: unknown) =>
+      fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const docHi = loadJson<DemoTranscript>('scripts/fixtures/transcripts/doctor-wrapup-hi.json');
+    const plan = confirmAll(parsePlan(docHi.text, docHi.words, 'hi'));
+
+    const noKey = await listen(createBrainRouter({ getEnv: NO_KEY, fetchImpl: mustNotFetch }));
     try {
-      const port = (server.address() as AddressInfo).port;
-      const base = `http://127.0.0.1:${port}/api`;
-
-      const docHi = loadJson<DemoTranscript>('public/demo/transcripts/doctor-wrapup-hi.json');
-      const zeroTimingWords = docHi.words.map((w) => ({ text: w.text, start: 0, end: 0 }));
-
-      const pRes = await fetch(`${base}/parse`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transcript: docHi.text, text: docHi.text, words: zeroTimingWords, lang: 'hi' }),
-      });
-      assert.equal(pRes.status, 200);
-      const pJson = (await pRes.json()) as ParsedPlan & { provider: string };
-      assert.equal(pJson.provider, 'rules');
-      assert.equal(pJson.medicines.length, 2);
-      assert.deepEqual(pJson.medicines[0].timing, ['morning']);
-      assert.deepEqual(pJson.medicines[1].timing, ['night']);
-
-      const cRes = await fetch(`${base}/classify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ words: 'Tablet रात को ले ली पर थोड़ा चक्कर आ रहा है।', lang: 'hi' }),
-      });
-      assert.equal(cRes.status, 200);
-      const cJson = (await cRes.json()) as any;
-      assert.equal(cJson.tookDose, true);
-      assert.equal(cJson.symptom, 'dizziness');
-
-      const aRes = await fetch(`${base}/answer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: 'Night वाली tablet खाने से पहले लेनी है या बाद में?',
-          plan: confirmAll(pJson),
-          lang: 'hi',
-        }),
-      });
-      assert.equal(aRes.status, 200);
-      const aJson = (await aRes.json()) as any;
-      assert.equal(aJson.kind, 'answer');
-      assert.equal(aJson.cardId, 'm2');
-      assert.ok(Array.isArray(aJson.sourceSpan));
+      for (const [path, body] of [
+        ['parse', { transcript: docHi.text, words: docHi.words, lang: 'hi' }],
+        ['classify', { words: 'ले ली', lang: 'hi' }],
+        ['answer', { question: 'Night वाली tablet?', plan, lang: 'hi' }],
+      ] as const) {
+        const r = await post(`${noKey.base}/${path}`, body);
+        assert.equal(r.status, 503, `/${path} without a key`);
+        assert.deepEqual(await r.json(), { error: 'key not set', missing: ['OPENAI_API_KEY'] });
+      }
     } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => noKey.server.close(() => resolve()));
+    }
+
+    const down = await listen(
+      createBrainRouter({ getEnv: KEY, fetchImpl: async () => new Response('upstream error', { status: 500 }) }),
+    );
+    try {
+      const r = await post(`${down.base}/parse`, { transcript: docHi.text, words: docHi.words, lang: 'hi' });
+      assert.equal(r.status, 502);
+      assert.equal(((await r.json()) as { error: string }).error, "couldn't read that");
+      const bad = await post(`${down.base}/parse`, { transcript: '' });
+      assert.equal(bad.status, 400);
+    } finally {
+      await new Promise<void>((resolve) => down.server.close(() => resolve()));
     }
   });
 

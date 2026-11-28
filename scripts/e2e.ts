@@ -1,9 +1,16 @@
-// Silent end-to-end smoke test for the full Sollu two-phone demo.
-// Runs with NO .env and NO API keys (cached transcripts + rule-based brain).
+// Silent end-to-end test for the full Sollu two-phone demo. Needs NO real keys and makes NO real
+// ElevenLabs or OpenAI calls:
+//   1. No keys: the server starts, the main screen renders both phones, the "key not set" banner shows,
+//      every recording control is disabled, and /api/stt and /api/parse answer 503.
+//   2. Dummy keys (so /api/config says ready): Playwright intercepts /api/stt, /api/parse, /api/classify
+//      and /api/answer in the browser. /api/stt answers with the recorded Scribe transcript of the clip
+//      being played (scripts/fixtures/transcripts); the brain endpoints answer with plans and replies built
+//      by the shared logic, shaped like the server's. The real demo audio still plays, muted, through
+//      the virtual mic and recorder.
 //
 // Usage:
 //   npx tsx scripts/e2e.ts
-//   BASE_URL=http://localhost:3000 npx tsx scripts/e2e.ts
+//   BASE_URL=http://localhost:3000 npx tsx scripts/e2e.ts    # an already-running, keyed server
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
@@ -11,8 +18,12 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page, type Route } from 'playwright';
+import { answerQuestion } from '../src/shared/answers';
 import { DEMO_SCRIPTS } from '../src/shared/demoScripts';
+import { classifyFollowUp } from '../src/shared/followup';
+import { parsePlan } from '../src/shared/parser';
+import type { Lang, Plan } from '../src/shared/types';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS_DIR = path.join(ROOT, 'e2e-shots');
@@ -56,25 +67,30 @@ async function waitForHealth(baseUrl: string, timeoutMs = 20_000): Promise<void>
   throw new Error(`Server did not become healthy at ${baseUrl}/api/health: ${String(lastErr)}`);
 }
 
-async function startProductionServer(): Promise<{ baseUrl: string; stop: () => Promise<void> }> {
+function buildClient(): void {
   log('Building client bundle (vite build)...');
-  execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['vite', 'build'], {
-    cwd: ROOT,
-    stdio: 'inherit',
-  });
+  execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['vite', 'build'], { cwd: ROOT, stdio: 'inherit' });
+}
 
+/** Lines the server logged that mean it tried to reach a real provider (must never happen in tests). */
+const serverProviderHits: string[] = [];
+
+async function startProductionServer(withKeys: boolean): Promise<{ baseUrl: string; stop: () => Promise<void> }> {
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
 
-  // Strip API keys so no real ElevenLabs / OpenAI calls can ever happen.
+  // Never real keys. With `withKeys` the server gets obviously fake ones so /api/config says ready;
+  // the browser intercepts every endpoint that would use them.
   const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
-  for (const k of ['ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'BRAIN', 'OPENAI_MODEL', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY']) {
-    delete cleanEnv[k];
+  for (const k of ['ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'OPENAI_MODEL', 'ELEVENLABS_STT_MODEL']) delete cleanEnv[k];
+  if (withKeys) {
+    cleanEnv.ELEVENLABS_API_KEY = 'e2e-dummy-elevenlabs-key';
+    cleanEnv.OPENAI_API_KEY = 'e2e-dummy-openai-key';
   }
   cleanEnv.NODE_ENV = 'production';
   cleanEnv.PORT = String(port);
 
-  log(`Starting production server on ${baseUrl} (no keys)...`);
+  log(`Starting production server on ${baseUrl} (${withKeys ? 'dummy keys' : 'no keys'})...`);
   const tsxBin = path.join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'tsx.cmd' : 'tsx');
   const child: ChildProcess = spawn(tsxBin, ['src/server/index.ts'], {
     cwd: ROOT,
@@ -82,13 +98,18 @@ async function startProductionServer(): Promise<{ baseUrl: string; stop: () => P
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
+  const watch = (s: string) => {
+    if (/credit-guard|\[stt\]|\[brain\]|openai HTTP/i.test(s)) serverProviderHits.push(s);
+  };
   child.stdout?.on('data', (chunk) => {
     const s = chunk.toString().trim();
     if (s) console.log(`[server] ${s}`);
+    watch(s);
   });
   child.stderr?.on('data', (chunk) => {
     const s = chunk.toString().trim();
     if (s) console.error(`[server:err] ${s}`);
+    watch(s);
   });
 
   const stop = async () => {
@@ -111,6 +132,66 @@ async function startProductionServer(): Promise<{ baseUrl: string; stop: () => P
   }
 
   return { baseUrl, stop };
+}
+
+// ------------------------------------------------------------------ provider stubs (browser-side)
+
+interface Transcript {
+  text: string;
+  words: { text: string; start: number; end: number }[];
+}
+
+const transcript = (clip: string): Transcript =>
+  JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/fixtures/transcripts', `${clip}.json`), 'utf8'));
+
+/** What the stubbed /api/stt says next. Set before each clip or mic turn. */
+interface SttScript {
+  /** Answer with this clip's recorded Scribe transcript, or with this text (no timings), or ''. */
+  next: { clip: string } | { text: string } | { status: number; error: string };
+}
+
+interface StubLog {
+  sttLangs: string[];
+  parseBodies: { lang?: string }[];
+  /** Fail the next N /api/parse calls with 502 (the brain's "couldn't read that"). */
+  failParse: number;
+}
+
+const json = (route: Route, status: number, body: unknown) =>
+  route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+const asLang = (v: unknown): Lang | undefined => (v === 'ta' || v === 'hi' || v === 'kn' || v === 'en' ? v : undefined);
+
+/**
+ * Intercept the four provider-backed endpoints for every page in the context. Nothing reaches the
+ * server's ElevenLabs or OpenAI code. Responses have the server's shapes.
+ */
+async function installStubs(context: BrowserContext, stt: SttScript, logs: StubLog): Promise<void> {
+  await context.route('**/api/stt**', async (route) => {
+    logs.sttLangs.push(new URL(route.request().url()).searchParams.get('lang') ?? '');
+    const n = stt.next;
+    if ('status' in n) return json(route, n.status, { error: n.error });
+    const t: Transcript =
+      'clip' in n ? transcript(n.clip) : { text: n.text, words: n.text.split(/\s+/).filter(Boolean).map((w) => ({ text: w, start: 0, end: 0 })) };
+    return json(route, 200, { text: t.text, words: t.words, language: 'tam', provider: 'elevenlabs' });
+  });
+  await context.route('**/api/parse', async (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}');
+    logs.parseBodies.push(body);
+    if (logs.failParse > 0) {
+      logs.failParse--;
+      return json(route, 502, { error: "couldn't read that" });
+    }
+    return json(route, 200, { ...parsePlan(body.transcript ?? '', body.words, asLang(body.lang)), provider: 'openai' });
+  });
+  await context.route('**/api/classify', async (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}');
+    return json(route, 200, { ...classifyFollowUp(body.words ?? '', body.dose, asLang(body.lang)), provider: 'openai' });
+  });
+  await context.route('**/api/answer', async (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}');
+    return json(route, 200, { ...answerQuestion(body.question ?? '', body.plan as Plan, asLang(body.lang)), provider: 'openai' });
+  });
 }
 
 async function snap(page: Page, name: string): Promise<string> {
@@ -180,7 +261,8 @@ const OTHER_LANGS: LangCase[] = [
 ];
 
 /** Doctor clip → review → send → patient question clip → reply clip → logged + doctor flag, in one language. */
-async function runClipFlow(page: Page, c: LangCase): Promise<void> {
+async function runClipFlow(page: Page, c: LangCase, stt: SttScript): Promise<void> {
+  const clips = DEMO_SCRIPTS[c.lang].clips;
   log(`Clip flow (${c.lang}): switching language...`);
   await page.getByTestId(`lang-${c.lang}`).click();
   const card = page.getByTestId('script-doctor');
@@ -189,9 +271,10 @@ async function runClipFlow(page: Page, c: LangCase): Promise<void> {
   assert.equal(await page.getByTestId('msg-plan-slip').count(), 0, 'Switching language should start a fresh demo');
   await snap(page, `10-${c.lang}-initial.png`);
 
+  stt.next = { clip: clips.doctor };
   await card.getByTestId('speaker-doctor-play').click();
   await page.getByTestId('doctor-listening-sheet').waitFor({ state: 'visible', timeout: 10_000 });
-  await page.waitForFunction(() => ((document.querySelector('[data-testid="doctor-transcript"]')?.textContent ?? '').trim().length >= 12), undefined, { timeout: 25_000 });
+  await page.waitForFunction(() => ((document.querySelector('[data-testid="doctor-transcript"]')?.textContent ?? '').trim().length >= 12), undefined, { timeout: 45_000 });
   await page.getByTestId('doctor-review').waitFor({ state: 'visible', timeout: 45_000 });
   const reviewText = (await page.getByTestId('doctor-review').textContent()) ?? '';
   for (const m of c.meds) assert.match(reviewText, new RegExp(m, 'i'), `(${c.lang}) review should show ${m}, got "${reviewText.slice(0, 160)}"`);
@@ -216,6 +299,7 @@ async function runClipFlow(page: Page, c: LangCase): Promise<void> {
     const b = document.querySelector('[data-testid="speaker-patient-question"]') as HTMLButtonElement | null;
     return !!b && !b.disabled;
   }, undefined, { timeout: 10_000 });
+  stt.next = { clip: clips.question };
   await page.getByTestId('speaker-patient-question').click();
   const answer = page.getByTestId('msg-answer').last();
   await answer.waitFor({ state: 'visible', timeout: 30_000 });
@@ -227,6 +311,7 @@ async function runClipFlow(page: Page, c: LangCase): Promise<void> {
     const b = document.querySelector('[data-testid="speaker-patient-reply"]') as HTMLButtonElement | null;
     return !!b && !b.disabled;
   }, undefined, { timeout: 10_000 });
+  stt.next = { clip: clips.reply };
   await replyLink.click();
   const reminder = page.getByTestId('msg-reminder').last();
   await reminder.waitFor({ state: 'visible', timeout: 10_000 });
@@ -248,31 +333,10 @@ async function runClipFlow(page: Page, c: LangCase): Promise<void> {
   log(`Clip flow (${c.lang}) passed.`);
 }
 
-/** A stand-in for the browser's SpeechRecognition: says window.__SR_TEXT once per start(). */
-const FAKE_SPEECH = `(() => {
-  class FakeSR {
-    constructor() { this.lang = ''; this.continuous = false; this.interimResults = false; }
-    start() {
-      window.__srLangs = (window.__srLangs || []).concat(this.lang);
-      const text = window.__SR_TEXT || '';
-      setTimeout(() => {
-        if (!text || !this.onresult) return;
-        const alt = [{ transcript: text }];
-        alt.isFinal = true;
-        this.onresult({ resultIndex: 0, results: [alt] });
-      }, 300);
-    }
-    stop() { setTimeout(() => this.onend && this.onend(), 10); }
-    abort() {}
-  }
-  window.SpeechRecognition = FakeSR;
-  window.webkitSpeechRecognition = FakeSR;
-})();`;
-
-/** ● Start visit on the real (fake-device) mic, then ✓ after a moment. */
-async function speakVisit(page: Page, lang: 'ta' | 'hi' | 'kn', said: string): Promise<void> {
+/** ● Start visit on the real (fake-device) mic, then ✓ after a moment. /api/stt answers with `next`. */
+async function speakVisit(page: Page, stt: SttScript, lang: 'ta' | 'hi' | 'kn', next: SttScript['next']): Promise<void> {
   await page.getByTestId(`lang-${lang}`).click();
-  await page.evaluate((t) => ((window as unknown as { __SR_TEXT: string }).__SR_TEXT = t), said);
+  stt.next = next;
   await page.getByTestId('start-visit').click();
   await page.getByTestId('doctor-listening-sheet').waitFor({ state: 'visible', timeout: 10_000 });
   await page.waitForTimeout(1_200);
@@ -282,66 +346,115 @@ async function speakVisit(page: Page, lang: 'ta' | 'hi' | 'kn', said: string): P
 async function runMicChecks(browser: Browser, baseUrl: string, externalApiHits: string[], pageErrors: string[]): Promise<void> {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, permissions: ['microphone'] });
   await context.addInitScript({ content: SILENT_INIT });
-  await context.addInitScript({ content: FAKE_SPEECH });
+  const stt: SttScript = { next: { text: '' } };
+  const logs: StubLog = { sttLangs: [], parseBodies: [], failParse: 0 };
+  await installStubs(context, stt, logs);
   const page = await context.newPage();
   page.on('pageerror', (err) => pageErrors.push(err.message));
-  const sttLangs: string[] = [];
   page.on('request', (req) => {
     const url = req.url();
     if (url.includes('api.elevenlabs.io') || url.includes('api.openai.com')) externalApiHits.push(url);
-    if (url.includes('/api/stt')) sttLangs.push(new URL(url).searchParams.get('lang') ?? '');
-  });
-  const srLangs = () => page.evaluate(() => (window as unknown as { __srLangs?: string[] }).__srLangs ?? []);
-  const parseBodies: { lang?: string }[] = [];
-  page.on('request', (req) => {
-    if (req.url().includes('/api/parse')) parseBodies.push(JSON.parse(req.postData() ?? '{}'));
   });
 
   try {
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
 
-    // (a) Hindi with a key: /api/stt answers like Scribe would (stubbed here; no real call).
-    log('Mic (hi): stubbed Scribe response...');
-    const hi = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/demo/transcripts/doctor-wrapup-hi.json'), 'utf8'));
-    await page.route('**/api/stt**', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: hi.text, words: hi.words, language: 'hin', provider: 'elevenlabs' }) }),
-    );
-    await speakVisit(page, 'hi', '');
+    // (a) Hindi: the mic recording goes to Scribe with lang=hin, the plan comes from /api/parse with lang=hi.
+    log('Mic (hi): Scribe → brain...');
+    await speakVisit(page, stt, 'hi', { clip: 'doctor-wrapup-hi' });
     await page.getByTestId('doctor-review').waitFor({ state: 'visible', timeout: 20_000 });
     const hiReview = (await page.getByTestId('doctor-review').textContent()) ?? '';
     assert.match(hiReview, /Amlodipine/i, `(mic hi) review should show Amlodipine, got "${hiReview.slice(0, 160)}"`);
-    assert.equal(sttLangs[sttLangs.length - 1], 'hin', `(mic hi) /api/stt should get lang=hin, got ${sttLangs.join(',')}`);
-    assert.equal((await srLangs()).at(-1), 'hi-IN', '(mic hi) browser speech should run in hi-IN');
-    assert.equal(parseBodies.at(-1)?.lang, 'hi', '(mic hi) /api/parse should get lang=hi');
+    assert.equal(logs.sttLangs.at(-1), 'hin', `(mic hi) /api/stt should get lang=hin, got ${logs.sttLangs.join(',')}`);
+    assert.equal(logs.parseBodies.at(-1)?.lang, 'hi', '(mic hi) /api/parse should get lang=hi');
     await snap(page, '20-mic-hi-review.png');
-    await page.unroute('**/api/stt**');
 
-    // (b) Kannada with no key: the server says 501 and browser speech (kn-IN) carries the words.
-    log('Mic (kn): no key, browser speech fallback...');
-    await speakVisit(page, 'kn', DEMO_SCRIPTS.kn.doctor);
+    // (b) Kannada, and the brain fails once: "Couldn't read that · try again", then ↻ gets the plan.
+    log('Mic (kn): brain error → retry...');
+    logs.failParse = 1;
+    await speakVisit(page, stt, 'kn', { clip: 'doctor-wrapup-kn' });
+    await page.getByTestId('parse-retry').waitFor({ state: 'visible', timeout: 20_000 });
+    assert.match((await page.getByTestId('listening-status').textContent()) ?? '', /Couldn.t read that · try again/);
+    assert.equal(await page.getByTestId('doctor-review').count(), 0, '(mic kn) a brain error must not open a review');
+    await snap(page, '21-mic-kn-brain-error.png');
+    await page.getByTestId('parse-retry').click();
     await page.getByTestId('doctor-review').waitFor({ state: 'visible', timeout: 20_000 });
     const knReview = (await page.getByTestId('doctor-review').textContent()) ?? '';
     assert.match(knReview, /Telmisartan/i, `(mic kn) review should show Telmisartan, got "${knReview.slice(0, 160)}"`);
-    assert.equal(sttLangs[sttLangs.length - 1], 'kan', `(mic kn) /api/stt should get lang=kan, got ${sttLangs.join(',')}`);
-    assert.equal((await srLangs()).at(-1), 'kn-IN', '(mic kn) browser speech should run in kn-IN');
+    assert.equal(logs.sttLangs.at(-1), 'kan', `(mic kn) /api/stt should get lang=kan, got ${logs.sttLangs.join(',')}`);
 
-    // (c) Tamil, words but no medicine: the empty review state, never mock cards.
+    // (c) Tamil, words but no medicine: the empty review state, never invented cards.
     log('Mic (ta): no medicine said → empty review...');
-    await speakVisit(page, 'ta', 'சரி அம்மா, எப்படி இருக்கீங்க?');
+    await speakVisit(page, stt, 'ta', { text: 'சரி அம்மா, எப்படி இருக்கீங்க?' });
     await page.getByTestId('doctor-review').waitFor({ state: 'visible', timeout: 20_000 });
     assert.equal(await page.getByTestId('med-card').count(), 0, '(mic ta) no medicine cards may be invented');
     assert.match((await page.getByTestId('say-medicine').textContent()) ?? '', /\+ say a medicine/, '(mic ta) empty state shows "+ say a medicine"');
-    assert.equal((await srLangs()).at(-1), 'ta-IN', '(mic ta) browser speech should run in ta-IN');
     assert.equal(await page.getByTestId('doctor-send').isDisabled(), true, '(mic ta) nothing to send');
-    await snap(page, '21-mic-ta-empty-review.png');
+    await snap(page, '22-mic-ta-empty-review.png');
 
-    // (d) Nothing heard at all: back to Today with a short error, no review.
+    // (d) Scribe heard nothing: back to Today with a short line, no review.
     log('Mic (ta): silence → back to Today...');
     await page.getByTestId('reset').click();
-    await speakVisit(page, 'ta', '');
+    await speakVisit(page, stt, 'ta', { text: '' });
     await page.getByTestId('start-visit').waitFor({ state: 'visible', timeout: 20_000 });
     assert.equal(await page.getByTestId('doctor-review').count(), 0, '(mic ta) silence must not open a review');
+    await page.getByText('Nothing heard · try again').waitFor({ state: 'visible', timeout: 5_000 });
+
+    // (e) Above the ElevenLabs credit cap: /api/stt says 429 and the UI says so plainly. No cached words.
+    log('Mic (ta): demo budget reached...');
+    await speakVisit(page, stt, 'ta', { status: 429, error: 'demo budget reached' });
+    await page.getByText('Demo budget reached').waitFor({ state: 'visible', timeout: 20_000 });
+    assert.equal(await page.getByTestId('doctor-review').count(), 0, '(mic ta) over budget must not open a review');
+    await snap(page, '23-mic-budget-reached.png');
     log('Mic checks passed.');
+  } finally {
+    await context.close();
+  }
+}
+
+/** No keys at all: the app still boots to its main screen, says "key not set", and can't record. */
+async function runNoKeyChecks(browser: Browser, baseUrl: string, pageErrors: string[]): Promise<void> {
+  log('No keys: /api checks...');
+  const cfg = (await (await fetch(`${baseUrl}/api/config`)).json()) as { stt: unknown; llm: unknown; ready: boolean; missing: string[] };
+  log(`/api/config -> ${JSON.stringify(cfg)}`);
+  assert.equal(cfg.ready, false, 'no keys: ready must be false');
+  assert.equal(cfg.stt, null);
+  assert.equal(cfg.llm, null);
+  assert.deepEqual(cfg.missing, ['ELEVENLABS_API_KEY', 'OPENAI_API_KEY']);
+  const parse = await fetch(`${baseUrl}/api/parse`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ transcript: 'Amlodipine 5 morning' }) });
+  assert.equal(parse.status, 503, 'no keys: /api/parse must be 503');
+  assert.equal(((await parse.json()) as { error: string }).error, 'key not set');
+  const stt = await fetch(`${baseUrl}/api/stt`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: new Uint8Array(2000) });
+  assert.equal(stt.status, 503, 'no keys: /api/stt must be 503');
+  assert.deepEqual(await stt.json(), { error: 'key not set', missing: ['ELEVENLABS_API_KEY'] });
+
+  log('No keys: main screen...');
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await context.addInitScript({ content: SILENT_INIT });
+  const page = await context.newPage();
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  try {
+    await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    const banner = page.getByTestId('keys-banner');
+    await banner.waitFor({ state: 'visible', timeout: 10_000 });
+    const bannerText = (await banner.textContent()) ?? '';
+    assert.match(bannerText, /ElevenLabs key not set · OpenAI key not set/, `banner text, got "${bannerText}"`);
+    assert.match(bannerText, /\.env\.example/);
+    // Both phones render.
+    await page.getByTestId('today-active-patient').waitFor({ state: 'visible' });
+    await page.getByTestId('patient-thread').waitFor({ state: 'attached' });
+    // Every recording control is off and says why.
+    const start = page.getByTestId('start-visit');
+    assert.equal(await start.isDisabled(), true, 'no keys: Start visit must be disabled');
+    assert.match((await start.textContent()) ?? '', /key not set/);
+    const play = page.getByTestId('speaker-doctor-play');
+    assert.equal(await play.isDisabled(), true, 'no keys: ▶ Play the clip must be disabled');
+    assert.match((await play.textContent()) ?? '', /key not set/);
+    const talk = page.getByTestId('patient-talk');
+    assert.equal(await talk.isDisabled(), true, 'no keys: Hold to ask must be disabled');
+    assert.match((await talk.textContent()) ?? '', /key not set/);
+    await snap(page, '00-no-keys.png');
+    log('No-key checks passed.');
   } finally {
     await context.close();
   }
@@ -353,25 +466,15 @@ async function run(): Promise<void> {
   if (fs.existsSync(staleFailure)) fs.unlinkSync(staleFailure);
 
   const externalBaseUrl = process.env.BASE_URL?.trim();
-  const server = externalBaseUrl ? null : await startProductionServer();
-  const baseUrl = externalBaseUrl || server!.baseUrl;
+  if (!externalBaseUrl) buildClient();
 
   let browser: Browser | null = null;
   let page: Page | null = null;
+  let server: Awaited<ReturnType<typeof startProductionServer>> | null = null;
   const pageErrors: string[] = [];
   const externalApiHits: string[] = [];
 
   try {
-    // Verify server config has no live STT/LLM keys when we own the server.
-    const cfgRes = await fetch(`${baseUrl}/api/config`);
-    assert.equal(cfgRes.ok, true, '/api/config must return 200');
-    const cfg = (await cfgRes.json()) as { stt: string | null; llm: string | null };
-    log(`/api/config -> ${JSON.stringify(cfg)}`);
-    if (!externalBaseUrl) {
-      assert.equal(cfg.stt, null, 'Expected stt=null without API keys');
-      assert.equal(cfg.llm, null, 'Expected llm=null without API keys');
-    }
-
     log('Launching headless Chromium (silenced, isolated profile)...');
     browser = await chromium.launch({
       headless: true,
@@ -384,10 +487,30 @@ async function run(): Promise<void> {
       ],
     });
 
+    // =========================================================================
+    // STEP 0: no keys → the main screen, the "key not set" banner, every recording control disabled
+    // =========================================================================
+    if (!externalBaseUrl) {
+      const bare = await startProductionServer(false);
+      try {
+        await runNoKeyChecks(browser, bare.baseUrl, pageErrors);
+      } finally {
+        await bare.stop();
+      }
+    }
+
+    server = externalBaseUrl ? null : await startProductionServer(true);
+    const baseUrl = externalBaseUrl || server!.baseUrl;
+    const cfg = (await (await fetch(`${baseUrl}/api/config`)).json()) as { ready: boolean };
+    log(`/api/config -> ${JSON.stringify(cfg)}`);
+    assert.equal(cfg.ready, true, 'the keyed server must report ready');
+
     const context = await browser.newContext({
       viewport: { width: 1280, height: 860 },
       permissions: ['microphone'],
     });
+    const stt: SttScript = { next: { text: '' } };
+    await installStubs(context, stt, { sttLangs: [], parseBodies: [], failParse: 0 });
 
     // Mandatory silent init script before ANY page script runs:
     // Passed as a raw JS string so tsx/esbuild keepNames (__name) never leaks into the browser.
@@ -430,6 +553,7 @@ async function run(): Promise<void> {
     assert.equal(silentCheck.ttsNoop, true, 'speechSynthesis.speak must be a no-op');
 
     await page.getByTestId('script-doctor').waitFor({ state: 'visible', timeout: 10_000 });
+    assert.equal(await page.getByTestId('keys-banner').count(), 0, 'no banner when the keys are set');
     await page.getByTestId('lang-ta').click();
     await page.getByTestId('speaker-doctor-play').waitFor({ state: 'visible', timeout: 10_000 });
     await snap(page, '01-initial.png');
@@ -438,12 +562,13 @@ async function run(): Promise<void> {
     // STEP 1: Doctor speaker box -> listening sheet + streaming transcript -> review -> Send
     // =========================================================================
     log('Step 1 (ta): Clicking "▶ Play the clip" on the doctor script card...');
+    stt.next = { clip: 'doctor-wrapup-ta' };
     await page.getByTestId('speaker-doctor-play').click();
 
     await page.getByTestId('doctor-listening-sheet').waitFor({ state: 'visible', timeout: 10_000 });
-    log('Listening sheet visible; waiting for streaming transcript words...');
+    log('Listening sheet visible; the clip plays into the virtual mic, then Scribe (stubbed) returns the words...');
 
-    // Wait until streaming transcript displays real Tamil/English words (not empty).
+    // The transcript appears once the clip has played and Scribe has answered.
     await page.waitForFunction(
       () => {
         const el = document.querySelector('[data-testid="doctor-transcript"]');
@@ -451,13 +576,13 @@ async function run(): Promise<void> {
         const txt = (el.textContent || '').trim();
         return txt.includes('Amlodipine') || txt.includes('BP') || txt.length >= 12;
       },
-      { timeout: 25_000 },
+      { timeout: 45_000 },
     );
     const streamingSample = (await page.getByTestId('doctor-transcript').textContent())?.trim() ?? '';
-    log(`Streaming transcript observed: "${streamingSample.slice(0, 80)}..."`);
+    log(`Transcript observed: "${streamingSample.slice(0, 80)}..."`);
     await snap(page, '02-doctor-listening.png');
 
-    // Wait for review screen (allow full ~18s clip + 6s stall watchdog + 1.3s thinking + margin).
+    // Wait for review screen (allow full ~18s clip + 1.3s thinking + margin).
     log('Waiting for doctor Review screen...');
     await page.getByTestId('doctor-review').waitFor({ state: 'visible', timeout: 45_000 });
 
@@ -513,9 +638,10 @@ async function run(): Promise<void> {
     // STEP 3: Patient speaker box plays question -> answer bubble with doctor clip
     // =========================================================================
     log('Step 3: Clicking "▶ Play the clip" on the patient question line...');
+    stt.next = { clip: 'patient-question-ta' };
     await page.getByTestId('speaker-patient-question').click();
 
-    // Wait for answer bubble (allow ~5s clip + 6s stall watchdog + 700ms reply delay + margin).
+    // Wait for answer bubble (allow ~5s clip + 700ms reply delay + margin).
     const answerBubble = page.getByTestId('msg-answer').last();
     await answerBubble.waitFor({ state: 'visible', timeout: 30_000 });
 
@@ -560,9 +686,10 @@ async function run(): Promise<void> {
 
     log('Clicking "▶ Play the clip" on the patient reply line ("taken + dizzy")...');
     await page.getByTestId('speaker-patient-reply').waitFor({ state: 'visible', timeout: 5_000 });
+    stt.next = { clip: 'patient-reply-ta' };
     await page.getByTestId('speaker-patient-reply').click();
 
-    // Wait for logged message on patient phone (allow ~5.5s clip + 6s stall watchdog + 700ms delay + margin).
+    // Wait for logged message on patient phone (allow ~5.5s clip + 700ms delay + margin).
     const loggedBubble = page.getByTestId('msg-logged').last();
     await loggedBubble.waitFor({ state: 'visible', timeout: 30_000 });
     const loggedText = (await loggedBubble.textContent()) ?? '';
@@ -588,14 +715,15 @@ async function run(): Promise<void> {
     // =========================================================================
     // STEP 5: the same clip path in Hindi and Kannada (the switcher drives persona, clips and strings)
     // =========================================================================
-    for (const c of OTHER_LANGS) await runClipFlow(page, c);
+    for (const c of OTHER_LANGS) await runClipFlow(page, c, stt);
 
     // =========================================================================
-    // STEP 6: real mic (fake device) with a stubbed Scribe response and with browser speech only
+    // STEP 6: real mic (fake device): Scribe and brain stubbed, a brain error with retry, silence, budget
     // =========================================================================
     await runMicChecks(browser, baseUrl, externalApiHits, pageErrors);
 
     assert.equal(externalApiHits.length, 0, `Unexpected external API calls: ${externalApiHits.join(', ')}`);
+    assert.equal(serverProviderHits.length, 0, `The server tried a provider: ${serverProviderHits.join(' | ')}`);
     assert.equal(pageErrors.length, 0, `Uncaught page errors: ${pageErrors.join(' | ')}`);
 
     log('ALL E2E CHECKS PASSED!');

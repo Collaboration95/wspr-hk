@@ -1,12 +1,12 @@
 // Server-side speech-to-text. Input: 16 kHz mono WAV bytes.
-// Order: ElevenLabs Scribe (scribe_v2) → OpenAI transcription. Else null (501 key not set).
+// ElevenLabs Scribe v2 only. There is no other provider and no cached stand-in:
+// without ELEVENLABS_API_KEY, /api/stt answers 503 "key not set".
 // Live STT language default: 'tam' (Tamil + English mix returned in mixed script).
 import { BudgetExceededError, checkElevenLabsBudget, markElevenLabsBudgetStale } from '../creditGuard';
-import { ProviderError, env, fetchOk } from '../env';
-import { openaiStt } from './openai';
+import { env, fetchOk } from '../env';
 
 export type SttLang = 'auto' | 'ta' | 'tam' | 'en' | 'eng' | 'hi' | 'hin' | 'kn' | 'kan';
-export type SttProvider = 'elevenlabs' | 'openai';
+export type SttProvider = 'elevenlabs';
 
 export interface SttWord {
   text: string;
@@ -122,46 +122,19 @@ async function elevenlabsScribe(
   };
 }
 
-/** First configured STT provider, or null (→ browser speech / cached demo transcripts). */
+/** 'elevenlabs' when ELEVENLABS_API_KEY is set, else null ("key not set"). */
 export function sttProvider(): SttProvider | null {
-  if (env('ELEVENLABS_API_KEY')) return 'elevenlabs';
-  if (env('OPENAI_API_KEY')) return 'openai';
-  return null;
+  return env('ELEVENLABS_API_KEY') ? 'elevenlabs' : null;
 }
 
 /**
- * Transcribe 16 kHz mono WAV audio.
- * Returns null when no STT key is set.
- * Throws BudgetExceededError when ElevenLabs credit cap is reached.
- * Throws the last provider error when every configured provider failed.
+ * Transcribe 16 kHz mono WAV audio with ElevenLabs Scribe.
+ * Returns null when ELEVENLABS_API_KEY is not set.
+ * Throws BudgetExceededError when the ElevenLabs credit cap is reached, and the provider error otherwise.
  */
 export async function transcribe(wav: Buffer, lang: SttLang = 'tam'): Promise<SttResult | null> {
-  const elKey = env('ELEVENLABS_API_KEY');
-  const oaiKey = env('OPENAI_API_KEY');
-  if (!elKey && !oaiKey) return null;
-
-  let last: unknown = null;
-
-  if (elKey) {
-    try {
-      const out = await elevenlabsScribe(wav, lang, elKey);
-      return { ...out, provider: 'elevenlabs' };
-    } catch (e) {
-      if (e instanceof BudgetExceededError) throw e;
-      last = e;
-      console.warn(`[stt] ${e instanceof ProviderError ? e.message : String(e)} → trying next provider`);
-    }
-  }
-
-  if (oaiKey) {
-    try {
-      const out = await openaiStt(wav, lang, oaiKey);
-      return { ...out, provider: 'openai' };
-    } catch (e) {
-      last = e;
-      console.warn(`[stt] ${e instanceof ProviderError ? e.message : String(e)}`);
-    }
-  }
-
-  throw last ?? new Error('stt failed');
+  const key = env('ELEVENLABS_API_KEY');
+  if (!key) return null;
+  const out = await elevenlabsScribe(wav, lang, key);
+  return { ...out, provider: 'elevenlabs' };
 }

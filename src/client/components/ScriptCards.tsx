@@ -51,16 +51,17 @@ function LangSwitcher() {
 }
 
 function PlayLink({ playing, disabled, onPlay, onStop, testId }: { playing: boolean; disabled: boolean; onPlay(): void; onStop(): void; testId: string }) {
+  const ready = useStore((s) => s.config.ready);
   return (
     <button
       data-testid={testId}
-      disabled={disabled && !playing}
+      disabled={!ready || (disabled && !playing)}
       onClick={playing ? onStop : onPlay}
       className={`self-start text-[12px] font-semibold underline decoration-1 underline-offset-[3px] transition disabled:no-underline disabled:opacity-35 ${
         playing ? 'text-voice-ink' : 'text-muted hover:text-ink'
       }`}
     >
-      {playing ? '■ Stop the clip' : '▶ Play the clip'}
+      {playing ? '■ Stop the clip' : ready ? '▶ Play the clip' : '▶ Play the clip · key not set'}
     </button>
   );
 }

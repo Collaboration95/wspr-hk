@@ -19,7 +19,7 @@ const BUILD = path.join(VIDEO_DIR, 'build');
 const REC = path.join(BUILD, 'rec');
 const SLIDES = path.join(ROOT, 'deck/out');
 const AUDIO = path.join(ROOT, 'public/demo/audio');
-const TRANSCRIPTS = path.join(ROOT, 'public/demo/transcripts');
+const TRANSCRIPTS = path.join(ROOT, 'scripts/fixtures/transcripts');
 const outName = process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : 'sollu-demo.mp4';
 const FPS = 30;
 
@@ -32,7 +32,7 @@ const INTRO_VO = { id: 'problem', at: 0.6, tail: 0.8 };
 const REC_HEAD = 0.2; // seconds after rec-start where the app shot begins
 const OUTRO = { slide: '08', vo: 'close', lead: 0.4, tail: 1.3 };
 /** A plain-fact pill on the close slide. */
-const OUTRO_PILL = { who: 'Run it', text: 'docker compose up  ·  no API keys  ·  தமிழ் · हिन्दी · ಕನ್ನಡ' };
+const OUTRO_PILL = { who: 'Run it', text: 'docker compose up  ·  ElevenLabs + OpenAI  ·  தமிழ் · हिन्दी · ಕನ್ನಡ' };
 /** Trim silent stretches in the app recording longer than this, keeping KEEP seconds each side. */
 const MAX_GAP = Number(process.env.MAX_GAP ?? 0.8);
 const KEEP = 0.35;

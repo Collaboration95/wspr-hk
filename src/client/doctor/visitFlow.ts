@@ -1,8 +1,9 @@
-// Doctor visit orchestration: listen (speaker box clip or real mic) → think → review.
+// Doctor visit orchestration: listen (speaker box clip or real mic) → Scribe → OpenAI → review.
+// Both keys are required: without them (config.ready false) nothing here starts.
 import * as confirm from '../../shared/confirm';
 import type { ConfirmAction, MedicineCard, Utterance } from '../../shared/types';
 import { stopAll } from '../components/audio';
-import { parseVisit } from '../components/brainBridge';
+import { brainErrorText, parseVisit } from '../components/brainBridge';
 import { clipId, patientFor } from '../components/demoData';
 import { setLevel } from '../components/levelBus';
 import { captureClip, captureMic, type CaptureHandle } from '../components/voiceBridge';
@@ -18,17 +19,19 @@ export const isVisitBusy = () => {
 
 export async function startVisit(source: Source) {
   const st = useStore.getState();
-  if (isVisitBusy() || st.phase === 'sent') return;
+  if (!st.config.ready || isVisitBusy() || st.phase === 'sent') return;
   stopAll();
   const pt = patientFor(st.lang);
   const id = clipId('doctor', pt.lang);
   const e = currentEpoch();
   st.startListening(source);
-  const live = () => e === currentEpoch() && useStore.getState().phase === 'listening';
+  // 'parsing' starts as soon as the audio is done and Scribe is working on it.
+  const live = () => e === currentEpoch() && isVisitBusy();
   const opts = {
     lang: st.lang,
     onLevel: (l: number) => setLevel('doctor', l),
     onWords: (w: Utterance['words']) => live() && useStore.getState().setWords(w),
+    onTranscribing: () => live() && useStore.getState().setPhase('parsing'),
     onError: (m: string) => live() && useStore.getState().setDoctorError(m),
   };
   const mine = (cap = source === 'clip' ? captureClip(id, opts) : captureMic(opts));
@@ -47,11 +50,25 @@ async function think(utt: Utterance, e: number) {
   const s = useStore.getState();
   s.setVisit(utt);
   s.setWords(utt.words);
+  s.setParseFailed(false);
   s.setPhase('parsing');
-  const [plan] = await Promise.all([parseVisit(utt, s.lang), wait(1300)]);
+  const [plan] = await Promise.all([parseVisit(utt, s.lang).catch((err: unknown) => err as Error), wait(1300)]);
   if (e !== currentEpoch() || useStore.getState().phase !== 'parsing') return;
+  if (plan instanceof Error) {
+    // No rules stand-in: the thinking screen says "Couldn't read that · try again" with ↻.
+    console.warn('[sollu] parse failed', plan);
+    useStore.getState().setParseFailed(true);
+    return;
+  }
   useStore.getState().setPlan(plan);
   useStore.getState().setPhase('review');
+}
+
+/** ↻ Try again on the thinking screen: send the same transcript to the brain again. */
+export function retryParse() {
+  const s = useStore.getState();
+  if (s.phase !== 'parsing' || !s.parseFailed || !s.visit) return;
+  void think(s.visit, currentEpoch());
 }
 
 /** ✓ on the sheet: stop and keep what was heard. */
@@ -71,9 +88,9 @@ let fixCap: CaptureHandle | null = null;
 
 /** Hold ● Fix ("Metformin twice a day") or "+ say a medicine" ("Pantoprazole forty morning"). */
 export function startFix(mode: FixMode = 'fix') {
-  if (fixCap) return;
-  stopAll();
   const st = useStore.getState();
+  if (fixCap || !st.config.ready) return;
+  stopAll();
   st.setFixing(mode);
   st.setDoctorError(null);
   const mine = (fixCap = captureMic({
@@ -103,7 +120,13 @@ export function cancelFix() {
 }
 
 async function addFromSpeech(utt: Utterance, e: number) {
-  const more = await parseVisit(utt, useStore.getState().lang);
+  let more;
+  try {
+    more = await parseVisit(utt, useStore.getState().lang);
+  } catch (err) {
+    if (e === currentEpoch()) useStore.getState().setDoctorError(brainErrorText(err)); // hold and say it again
+    return;
+  }
   if (e !== currentEpoch() || useStore.getState().phase !== 'review') return;
   if (!more.medicines.length) return useStore.getState().setDoctorError('No medicine heard · try again');
   useStore.getState().addMedicines(more);

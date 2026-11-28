@@ -1,5 +1,5 @@
 // English lower-thirds for the Tamil demo clips, as word-index ranges of each clip's cached
-// Scribe transcript (public/demo/transcripts/<clip>.json). A played slice of a clip shows the groups it covers.
+// Scribe transcript (scripts/fixtures/transcripts/<clip>.json). A played slice of a clip shows the groups it covers.
 export interface CaptionGroup {
   from: number; // first word index
   to: number; // last word index (inclusive)
