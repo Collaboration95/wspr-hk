@@ -1,19 +1,16 @@
 // Generate narration with ElevenLabs TTS, only for lines whose text/voice/settings changed.
 // Reads VIDEO_DIR/narration.json, writes VIDEO_DIR/vo2/<id>.mp3, keeps a character ledger.
 // The key comes from ELEVENLABS_API_KEY or from the file in ENV_FILE; it is never printed.
-//   ENV_FILE=../.env npx tsx scripts/video/tts.ts [--budget 6000]
+//   npx tsx scripts/video/tts.ts [--budget 6000]     # ENV_FILE defaults to the main checkout's .env
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { NARRATION, VO_DIR, readJson, writeJson, type Narration } from './common';
+import { NARRATION, VO_DIR, readEnvFile, readJson, writeJson, type Narration } from './common';
 
 function apiKey(): string {
   if (process.env.ELEVENLABS_API_KEY) return process.env.ELEVENLABS_API_KEY;
-  const f = process.env.ENV_FILE;
-  if (f && fs.existsSync(f)) {
-    const m = fs.readFileSync(f, 'utf8').match(/^ELEVENLABS_API_KEY=(.*)$/m);
-    if (m) return m[1].trim().replace(/^['"]|['"]$/g, '');
-  }
+  const k = readEnvFile(['ELEVENLABS_API_KEY']).ELEVENLABS_API_KEY;
+  if (k) return k;
   throw new Error('ELEVENLABS_API_KEY not found (set it or ENV_FILE)');
 }
 
