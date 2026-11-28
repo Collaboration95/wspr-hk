@@ -96,11 +96,37 @@ function MedCard({ m }: { m: MedicineCard }) {
   );
 }
 
+/** Hold and say a medicine the brain missed (or the first one, when it heard none). */
+function SayMedicine({ empty }: { empty: boolean }) {
+  const on = useStore((s) => s.fixing === 'add');
+  return (
+    <button
+      data-testid="say-medicine"
+      className="card flex select-none items-center justify-center gap-2 text-[12.5px] font-semibold"
+      style={{
+        padding: empty ? '18px 10px' : '9px 10px',
+        borderStyle: on ? 'solid' : 'dashed',
+        touchAction: 'none',
+        ...(on ? { background: 'var(--voice)', borderColor: 'var(--voice-ink)' } : { color: empty ? 'var(--ink)' : 'var(--muted)' }),
+      }}
+      onPointerDown={(e) => {
+        (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+        startFix('add');
+      }}
+      onPointerUp={endFix}
+      onPointerCancel={cancelFix}
+    >
+      {on ? <LiveWaveform bars={9} height={16} barWidth={2.4} gap={2} level={getLevel('doctor')} /> : empty ? '+ say a medicine' : '+ say another medicine'}
+    </button>
+  );
+}
+
 export function ReviewScreen() {
   const lang = useStore((s) => s.lang);
   const plan = useStore((s) => s.plan);
   const visit = useStore((s) => s.visit);
-  const fixing = useStore((s) => s.fixing);
+  const fixing = useStore((s) => s.fixing === 'fix');
+  const err = useStore((s) => s.doctorError);
   const canSend = useStore((s) => s.canSend());
   const send = useStore((s) => s.send);
   const updateFU = useStore((s) => s.updateFollowUp);
@@ -130,7 +156,8 @@ export function ReviewScreen() {
           {plan.medicines.map((m) => (
             <MedCard key={m.id} m={m} />
           ))}
-          {!plan.medicines.length && <div className="text-[12px] text-muted">No medicines heard · hold ● Fix and say one</div>}
+          <SayMedicine empty={!plan.medicines.length} />
+          {err && <div className="text-[11px] text-terracotta">{err}</div>}
           {(fu.tests.length > 0 || days != null) && (
             <>
               <div className="sec">Tests &amp; review</div>
@@ -156,7 +183,7 @@ export function ReviewScreen() {
             style={{ padding: '12px 8px', touchAction: 'none', ...(fixing ? { background: 'var(--voice)', borderColor: 'var(--voice-ink)' } : {}) }}
             onPointerDown={(e) => {
               (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-              startFix();
+              startFix('fix');
             }}
             onPointerUp={endFix}
             onPointerCancel={cancelFix}

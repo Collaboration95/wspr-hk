@@ -3,8 +3,8 @@
 import * as parser from '../../shared/parser';
 import * as answers from '../../shared/answers';
 import * as followup from '../../shared/followup';
-import type { Clip, DoseEvent, FollowUpResult, MedicineCard, PatientAnswer, Plan, Utterance, Word } from '../../shared/types';
-import { mockPlan, type PatientLang } from './demoData';
+import type { Clip, DemoLang, DoseEvent, FollowUpResult, MedicineCard, PatientAnswer, Plan, Utterance, Word } from '../../shared/types';
+import { scriptLang, type PatientLang } from './demoData';
 
 const fn = <T>(mod: object, name: string): T | null => {
   const f = (mod as Record<string, unknown>)[name];
@@ -34,13 +34,20 @@ function sanitize(p: Partial<Plan> | null | undefined): Plan | null {
   return { medicines, followUp: { ...EMPTY_FU, ...(p.followUp ?? {}) } };
 }
 
-/** Server brain (LLM when keyed) → shared rule parser → the demo clip's expected plan. */
-export async function parseVisit(utt: Utterance, clipId?: string): Promise<Plan> {
+/**
+ * Server brain → shared rule parser → an empty plan. Never invents medicines: when nothing is heard
+ * the review screen shows its empty state ("+ say a medicine").
+ *
+ * Request: POST /api/parse { transcript, text, words, lang } where lang is 'ta' | 'hi' | 'kn'
+ * (the switcher's language mix) and words carry Scribe timings (0 for browser STT).
+ */
+export async function parseVisit(utt: Utterance, lang: DemoLang): Promise<Plan> {
+  const l = scriptLang(lang);
   try {
     const r = await fetch('/api/parse', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ transcript: utt.text, text: utt.text, words: utt.words }),
+      body: JSON.stringify({ transcript: utt.text, text: utt.text, words: utt.words, lang: l }),
       // A hung server must not leave the doctor on the thinking screen; fall back to local rules.
       signal: AbortSignal.timeout(15_000),
     });
@@ -53,15 +60,15 @@ export async function parseVisit(utt: Utterance, clipId?: string): Promise<Plan>
     /* server not up */
   }
   try {
-    const parse = fn<(t: string, w?: Word[]) => Plan>(parser, 'parsePlan');
+    const parse = fn<(t: string, w?: Word[], lang?: PatientLang) => Plan>(parser, 'parsePlan');
     const norm = fn<(p: Plan) => Plan>(parser, 'normalizePlan');
-    const raw = parse?.(utt.text, utt.words);
+    const raw = parse?.(utt.text, utt.words, l);
     const p = sanitize(raw && norm ? norm(raw) : raw);
-    if (p?.medicines.length) return p;
+    if (p) return p;
   } catch (e) {
     console.warn('[sollu] parsePlan failed', e);
   }
-  return (clipId && mockPlan(clipId)) || { medicines: [], followUp: { ...EMPTY_FU, sourceText: utt.text } };
+  return { medicines: [], followUp: { ...EMPTY_FU, sourceText: utt.text } };
 }
 
 /** Locate a card's words in the visit transcript: its sourceSpan, else a text match of sourceText. */
@@ -92,7 +99,7 @@ export type AnswerResult =
   | { tone: 'refer' }
   | { tone: 'emergency' };
 
-const RED_FLAG = /நெஞ்சு வலி|மூச்சு|மயக்கம் போட|ಎದೆ ನೋವು|ಉಸಿರು|chest pain|breath|faint|unconscious/i;
+const RED_FLAG = /நெஞ்சு வலி|மூச்சு|மயக்கம் போட|ಎದೆ ನೋವು|ಉಸಿರು|सीने में दर्द|छाती में दर्द|सांस|साँस|बेहोश|chest pain|breath|faint|unconscious/i;
 
 /** Answer only from confirmed cards: find the card the question is about, else refer to the clinic. */
 export function answer(q: string, plan: Plan | null): AnswerResult {
@@ -111,7 +118,7 @@ export function answer(q: string, plan: Plan | null): AnswerResult {
   const t = q.toLowerCase();
   const byName = plan.medicines.find((m) => t.includes(m.name.toLowerCase().replace('…', '')));
   if (byName) return { tone: 'answer', medicineId: byName.id };
-  const timing = /night|இரவு|ராத்திரி|ರಾತ್ರಿ/.test(t) ? 'night' : /காலை|morning|ಬೆಳಿಗ್ಗೆ/.test(t) ? 'morning' : /மதியம்|afternoon|ಮಧ್ಯಾಹ್ನ/.test(t) ? 'afternoon' : null;
+  const timing = /night|இரவு|ராத்திரி|ರಾತ್ರಿ|रात/.test(t) ? 'night' : /காலை|morning|ಬೆಳಿಗ್ಗೆ|सुबह/.test(t) ? 'morning' : /மதியம்|afternoon|ಮಧ್ಯಾಹ್ನ|दोपहर/.test(t) ? 'afternoon' : null;
   const byTime = timing && plan.medicines.find((m) => m.timing.includes(timing));
   if (byTime) return { tone: 'answer', medicineId: byTime.id };
   return { tone: 'refer' };
@@ -129,9 +136,14 @@ export interface ReplyResult {
 /** Merge the brain's classifier with a script-aware matcher, so "taken but dizzy" logs both. */
 export function classifyReply(words: string, dose: DoseEvent, lang: PatientLang): ReplyResult {
   const w = words.toLowerCase();
-  const taken = lang === 'kn' ? /ತಗೊಂಡೆ|ತೊಗೊಂಡೆ|taken/.test(w) : /சாப்டேன்|சாப்ட்டேன்|சாப்பிட்டேன்|போட்டேன்|taken/.test(w);
-  const later = /அப்புறம்|அப்பறம்|ஆமேலೆ|ಆಮೇಲೆ|later/.test(w) && !taken;
-  const problem = /சுத்து|வலி|சரியில்ல|மயக்க|வாந்தி|ಸುತ್ತು|ನೋವು|ಸರಿ ಇಲ್ಲ|ವಾಂತಿ|dizz|pain|vomit/.test(w);
+  const TAKEN: Record<PatientLang, RegExp> = {
+    ta: /சாப்டேன்|சாப்ட்டேன்|சாப்பிட்டேன்|போட்டேன்|taken/,
+    hi: /ले ली|ले लिया|खा ली|खा लिया|taken/,
+    kn: /ತಗೊಂಡೆ|ತೊಗೊಂಡೆ|taken/,
+  };
+  const taken = (TAKEN[lang] ?? TAKEN.ta).test(w);
+  const later = /அப்புறம்|அப்பறம்|ಆಮೇಲೆ|बाद में|later/.test(w) && !taken;
+  const problem = /சுத்து|வலி|சரியில்ல|மயக்க|வாந்தி|ಸುತ್ತು|ನೋವು|ಸರಿ ಇಲ್ಲ|ವಾಂತಿ|चक्कर|दर्द|ठीक नहीं|उल्टी|dizz|pain|vomit/.test(w);
   try {
     const c = fn<(w: string, d: DoseEvent) => FollowUpResult>(followup, 'classifyFollowUp');
     const r = c?.(words, dose);

@@ -22,11 +22,12 @@ function toOpenAiIso1(lang: SttLang): string | null {
   if (lang === 'ta' || lang === 'tam') return 'ta';
   if (lang === 'en' || lang === 'eng') return 'en';
   if (lang === 'kn' || lang === 'kan') return 'kn';
+  if (lang === 'hi' || lang === 'hin') return 'hi';
   return null;
 }
 
 function normalizeOpenAiLang(raw: string | undefined, fallback: SttLang): string {
-  if (!raw) return fallback === 'ta' ? 'tam' : fallback === 'en' ? 'eng' : fallback === 'kn' ? 'kan' : fallback;
+  if (!raw) return fallback === 'ta' ? 'tam' : fallback === 'en' ? 'eng' : fallback === 'kn' ? 'kan' : fallback === 'hi' ? 'hin' : fallback;
   const s = raw.trim().toLowerCase();
   if (s === 'tamil' || s === 'tam' || s === 'ta') return 'tam';
   if (s === 'english' || s === 'eng' || s === 'en') return 'eng';

@@ -7,7 +7,7 @@ import { fmtDur } from '../components/audio';
 import { patientFor } from '../components/demoData';
 import { getLevel } from '../components/levelBus';
 import { useStore } from '../store';
-import { LANG_LABEL, VisitHeader } from './parts';
+import { langLabel, VisitHeader } from './parts';
 import { tagWords } from './tagger';
 import { discardVisit, endVisit } from './visitFlow';
 
@@ -94,7 +94,7 @@ export function ListeningScreen() {
           <LiveWaveform bars={26} level={getLevel('doctor')} active={!thinking} />
           <div className="text-[13px] font-semibold">{thinking ? 'Thinking' : 'Listening'}</div>
           <div className="flex w-full items-center text-[12px] text-muted">
-            <span className="text-[16px]">🌐</span>&nbsp;{LANG_LABEL[lang]}
+            <span className="text-[16px]">🌐</span>&nbsp;{langLabel(lang)}
           </div>
         </div>
       </div>

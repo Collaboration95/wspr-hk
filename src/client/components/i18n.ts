@@ -1,4 +1,4 @@
-// Patient-facing strings, written as spoken: Tamil/Kannada in their own script, English words in English.
+// Patient-facing strings, written as spoken: Tamil/Hindi/Kannada in their own script, English words in English.
 import type { Food, Timing } from '../../shared/types';
 import type { PatientLang } from './demoData';
 
@@ -26,6 +26,8 @@ export interface PatientStrings {
   onTime: (n: number) => string;
   today: string;
   cancel: string;
+  /** The doctor's "sent" stamp, in the patient's language. */
+  sent: string;
 }
 
 const TA: PatientStrings = {
@@ -52,6 +54,7 @@ const TA: PatientStrings = {
   onTime: (n) => `${n} நாள் on time`,
   today: 'Today',
   cancel: '‹ cancel',
+  sent: 'அனுப்பியாச்சு',
 };
 
 const KN: PatientStrings = {
@@ -78,8 +81,37 @@ const KN: PatientStrings = {
   onTime: (n) => `${n} ದಿನ on time`,
   today: 'Today',
   cancel: '‹ cancel',
+  sent: 'ಕಳುಹಿಸಲಾಗಿದೆ',
 };
 
-export const strings = (lang: PatientLang): PatientStrings => (lang === 'kn' ? KN : TA);
+const HI: PatientStrings = {
+  timing: { morning: 'सुबह', afternoon: 'दोपहर', night: 'Night' },
+  food: { after: 'खाने के बाद', before: 'खाने से पहले' },
+  medicine: '℞ दवा',
+  days: (n) => `${n} दिन`,
+  tablets: (n) => `${n} tablet`,
+  nextWeek: 'next week',
+  inDays: (n) => `${n} दिन में`,
+  willRemind: 'Tablet के time पर मैं याद दिलाऊँगा 🙂',
+  holdToAsk: 'Hold to ask · पूछिए',
+  orSay: 'Or just say it · बोलिए',
+  tabletTime: (t) => `${t === 'night' ? '☾ Night' : t === 'morning' ? '☀ सुबह' : '◐ दोपहर'} tablet का time`,
+  takenQ: 'Tablet ले ली?',
+  tiles: { taken: 'ले ली', later: 'बाद में', problem: 'ठीक नहीं' },
+  takenLogged: (name) => `✓ ${name} ले ली`,
+  toldDoctor: 'Dr. Priya को बता दिया है।',
+  callIfWorse: 'ज़्यादा हो तो तुरंत call कीजिए।',
+  thanks: 'धन्यवाद जी 🙏',
+  laterOk: 'ठीक है जी, 30 मिनट में फिर पूछूँगा।',
+  callClinic: 'इसके लिए Clinic को call कीजिए।',
+  emergency: 'तुरंत hospital जाइए · 108',
+  onTime: (n) => `${n} दिन on time`,
+  today: 'Today',
+  cancel: '‹ cancel',
+  sent: 'भेज दिया',
+};
+
+const BY_LANG: Record<PatientLang, PatientStrings> = { ta: TA, hi: HI, kn: KN };
+export const strings = (lang: PatientLang): PatientStrings => BY_LANG[lang] ?? TA;
 
 export const TIMING_ICON: Record<Timing, string> = { morning: '☀', afternoon: '◐', night: '☾' };

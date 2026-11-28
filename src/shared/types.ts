@@ -5,7 +5,7 @@ export type Lang = 'ta' | 'hi' | 'en' | 'kn';
 /** Inclusive [startWord, endWord] indexes into the STT words array. */
 export type WordSpan = [number, number];
 /** The demo page's language picker. 'auto' lets STT detect; the demo patient defaults to Tamil. */
-export type DemoLang = 'auto' | 'ta' | 'kn';
+export type DemoLang = 'auto' | 'ta' | 'hi' | 'kn';
 export type Timing = 'morning' | 'afternoon' | 'night';
 export type Food = 'before' | 'after' | 'any';
 export type CardStatus = 'unconfirmed' | 'amber' | 'red' | 'confirmed';

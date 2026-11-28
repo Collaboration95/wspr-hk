@@ -2,7 +2,7 @@
 // Note: src/shared/types.ts is owned by the foundation agent; voice-specific types live here
 // and are re-exported from src/client/voice/index.ts.
 
-export type SttLang = 'auto' | 'ta' | 'tam' | 'en' | 'eng' | 'kn' | 'kan';
+export type SttLang = 'auto' | 'ta' | 'tam' | 'en' | 'eng' | 'hi' | 'hin' | 'kn' | 'kan';
 
 export interface WordTiming {
   text: string;
@@ -103,10 +103,11 @@ export type DemoClipId =
   | 'patient-question-ta'
   | 'patient-reply-ta'
   | 'doctor-wrapup-kn'
+  | 'doctor-wrapup-hi'
   | (string & {});
 
 export interface SimulateSpeechOptions {
-  /** Language hint for /api/stt. Inferred from clipId suffix (-ta/-kn) when omitted. */
+  /** Language hint for /api/stt. Inferred from clipId suffix (-ta/-hi/-kn) when omitted. */
   lang?: SttLang;
   /** Live audio level 0..1 from the playing clip routed through Web Audio. */
   onLevel?: (level: number) => void;

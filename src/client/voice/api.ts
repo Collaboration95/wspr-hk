@@ -15,6 +15,8 @@ function toSttLang(lang?: SttLang | Lang): SttLang {
     lang === 'tam' ||
     lang === 'en' ||
     lang === 'eng' ||
+    lang === 'hi' ||
+    lang === 'hin' ||
     lang === 'kn' ||
     lang === 'kan' ||
     lang === 'auto'

@@ -15,12 +15,9 @@ import type {
   WordTiming,
 } from './types';
 
-export const DEMO_CLIPS = [
-  'doctor-wrapup-ta',
-  'patient-question-ta',
-  'patient-reply-ta',
-  'doctor-wrapup-kn',
-] as const;
+export const DEMO_CLIPS = (['ta', 'hi', 'kn'] as const).flatMap(
+  (l) => [`doctor-wrapup-${l}`, `patient-question-${l}`, `patient-reply-${l}`] as const,
+);
 
 const AUDIO_EXTENSIONS = ['m4a', 'wav', 'mp3'] as const;
 
@@ -34,6 +31,7 @@ interface CachedTranscriptJson {
 function inferLang(clipId: string, explicit?: SttLang): SttLang {
   if (explicit) return explicit;
   if (clipId.endsWith('-kn')) return 'kan';
+  if (clipId.endsWith('-hi')) return 'hin';
   if (clipId.endsWith('-ta')) return 'tam';
   if (clipId.endsWith('-en')) return 'eng';
   return 'tam';
