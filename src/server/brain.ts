@@ -255,7 +255,7 @@ async function callOpenAiStructured<T>(
 
   let res: globalThis.Response;
   try {
-    res = await post({ ...baseBody, reasoning_effort: 'low' });
+    res = await post({ ...baseBody, reasoning_effort: 'minimal' });
   } catch (e) {
     if ((e as { status?: number })?.status === 400) {
       res = await post(baseBody);
@@ -324,6 +324,7 @@ CRITICAL RULES:
 - Timings: morning = காலை/காலையில/காலைல/सुबह/ಬೆಳಿಗ್ಗೆ; afternoon = மதியம்/दोपहर/ಮಧ್ಯಾಹ್ನ; night = night/ராத்திரி/இரவு/रात/शाम/ರಾತ್ರಿ.
 - Food: after = சாப்பிட்டுட்டு அப்புறம்/சாப்பாட்டுக்கு அப்புறம்/खाने के बाद/ಊಟದ ನಂತರ; before = சாப்பாட்டுக்கு முன்னாடி/வெறும் வயித்துல/खाने से पहले/खाली पेट/ಊಟದ ಮೊದಲು.
 - Durations: day/நாள்/दिन/ದಿನ = 1; week/வாரம்/हफ्ता/हफ्ते/ವಾರ = 7; month/மாசம்/महीना/महीने/ತಿಂಗಳು = 30. A single trailing duration (e.g. "ஒரு மாசத்துக்கு", "एक महीने तक", "ಒಂದು ತಿಂಗಳು") applies to earlier medicines that had no explicit duration.
+- dose = tablets taken EACH time (usually 1). "Three times a day"/"மூணு வேளை"/"दिन में तीन बार"/"ಮೂರು ಸಲ" means three timing slots (morning, afternoon, night) with dose 1, never dose 3. Only set dose > 1 when the doctor says e.g. "two tablets each time".
 - Do NOT silently fix out-of-range doses; report what was said so the safety checker flags it.
 - Return inclusive [startWordIndex, endWordIndex] spans over the provided 0-based indexed word list.`;
 
@@ -429,6 +430,33 @@ export async function parseWithFallback(
       },
       tokens,
     };
+
+    // Fill any field the LLM left empty from the rule parser's card for the same drug (e.g. "Amlodipine five" → 5 mg).
+    const rules = parsePlan(transcript, words, lang);
+    for (const m of coerced.medicines) {
+      const r = rules.medicines.find((x) => x.name.toLowerCase() === m.name.toLowerCase());
+      if (!r) continue;
+      if (m.strengthMg == null && r.strengthMg != null) {
+        m.strengthMg = r.strengthMg;
+        if (r.fieldSpans?.strengthMg) m.fieldSpans = { ...m.fieldSpans, strengthMg: r.fieldSpans.strengthMg };
+      }
+      if (m.durationDays == null && r.durationDays != null) m.durationDays = r.durationDays;
+      if (m.timing.length === 0 && r.timing.length > 0) m.timing = r.timing;
+      if ((m.food === 'any' || !m.food) && r.food && r.food !== 'any') m.food = r.food;
+    }
+    // Keep a test only if the transcript actually mentions it (the LLM sometimes invents a "lipid test").
+    const said = transcript.toLowerCase();
+    const TEST_CUES: Record<string, string[]> = {
+      lipid: ['lipid', 'lipitor', 'cholesterol', 'கொலஸ்ட்ரால்', 'ಕೊಲೆಸ್ಟ್ರಾಲ್', 'कोलेस्ट्रॉल', 'लिपिड', 'ಲಿಪಿಡ್', 'லிப்பிட்'],
+      sugar: ['sugar', 'சுகர்', 'ಶುಗರ್', 'शुगर', 'hba1c', 'glucose'],
+    };
+    coerced.followUp.tests = coerced.followUp.tests.filter((t) => {
+      const key = Object.keys(TEST_CUES).find((k) => t.toLowerCase().includes(k));
+      return key ? TEST_CUES[key].some((c) => said.includes(c)) : true;
+    });
+    if (coerced.followUp.tests.length === 0 && rules.followUp.tests.length > 0) coerced.followUp.tests = rules.followUp.tests;
+    if (coerced.followUp.followUpInDays == null && rules.followUp.followUpInDays != null)
+      coerced.followUp.followUpInDays = rules.followUp.followUpInDays;
 
     return { ...dedupePlan(normalizePlan(coerced)), provider: 'openai' };
   } catch (e) {
