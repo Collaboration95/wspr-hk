@@ -5,21 +5,33 @@
 // Silent by construction: __SOLLU_SILENT__, muted media, zero-gain Web Audio destination. Nothing
 // reaches the speakers; the real audio is laid in afterwards by scripts/video/assemble.ts.
 //
-// The app needs both keys (ElevenLabs Scribe + OpenAI), so this is a live run: it reads .env and spends
-// a few real Scribe and OpenAI calls (one per clip played). It stops at once if the keys are not set.
+// The app needs both keys (ElevenLabs Scribe + OpenAI), so this is a live run: the keys from ENV_FILE
+// (default: the main checkout's .env) go into the server process only, and every clip played costs one
+// Scribe call plus one OpenAI call (5 + 5 per run). It stops at once if the keys are not set. The live
+// responses are saved to rec/api.json (transcripts and plans; no keys), and each "Thinking" wait is
+// marked (wait-start / wait-end) so the edit can speed it up and say so.
 //
-//   npm run build && npx tsx scripts/record-demo.ts            # starts its own server with .env
-//   BASE_URL=http://127.0.0.1:3000 npx tsx scripts/record-demo.ts
+//   npm run build && npx tsx scripts/record-demo.ts                 # live: own server on a free port
+//   npm run build && npx tsx scripts/record-demo.ts --rehearse      # stubbed APIs, dummy keys: costs nothing
+//   npm run build && npx tsx scripts/record-demo.ts --no-keys       # still of the "key not set" banner
 //
-// Output: VIDEO_DIR/build/rec/{frames/*.jpg, frames.json, events.json}
+// Output: VIDEO_DIR/build/rec/{frames/*.jpg, frames.json, events.json, api.json} (rehearsal: build/rehearse/)
+// and, with --no-keys, VIDEO_DIR/build/nokey.png
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { chromium, type Locator, type Page } from 'playwright';
-import { ROOT, VIDEO_DIR, voDurations, writeJson } from './video/common';
+import { answerQuestion } from '../src/shared/answers';
+import { DEMO_SCRIPTS } from '../src/shared/demoScripts';
+import { classifyFollowUp } from '../src/shared/followup';
+import { parsePlan } from '../src/shared/parser';
+import type { Lang, Plan } from '../src/shared/types';
+import { ROOT, VIDEO_DIR, readEnvFile, readJson, voDurations, writeJson } from './video/common';
 
-const OUT = path.join(VIDEO_DIR, 'build', 'rec');
+const MODE: 'live' | 'rehearse' | 'no-keys' = process.argv.includes('--rehearse') ? 'rehearse' : process.argv.includes('--no-keys') ? 'no-keys' : 'live';
+
+const OUT = path.join(VIDEO_DIR, 'build', MODE === 'rehearse' ? 'rehearse' : 'rec');
 const W = 1920;
 const H = 1080;
 
@@ -42,34 +54,108 @@ function freePort(): Promise<number> {
   });
 }
 
+const KEY_NAMES = ['ELEVENLABS_API_KEY', 'OPENAI_API_KEY'];
+
+/**
+ * `npm start` (the production server, after `npm run build`) on a free port, in its own process group so
+ * stop() ends exactly the processes this script started. Live: the keys from ENV_FILE are put into this
+ * child's environment only. Rehearse: dummy keys (the page stubs the four endpoints). No-keys: none.
+ */
 async function startServer(): Promise<{ baseUrl: string; stop(): void }> {
   const port = await freePort();
-  const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production', PORT: String(port) };
-  const child: ChildProcess = spawn(path.join(ROOT, 'node_modules/.bin/tsx'), ['--env-file-if-exists=.env', 'src/server/index.ts'], { cwd: ROOT, env, stdio: 'ignore' });
-  const baseUrl = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 80; i++) {
+  const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port) };
+  for (const k of [...KEY_NAMES, 'OPENAI_MODEL']) delete env[k];
+  if (MODE === 'live') {
+    const keys = readEnvFile([...KEY_NAMES, 'OPENAI_MODEL']);
+    const missing = KEY_NAMES.filter((k) => !keys[k]);
+    if (missing.length) throw new Error(`${missing.join(', ')} not in ENV_FILE`);
+    Object.assign(env, keys);
+  } else if (MODE === 'rehearse') {
+    env.ELEVENLABS_API_KEY = 'rehearse-dummy-elevenlabs';
+    env.OPENAI_API_KEY = 'rehearse-dummy-openai';
+  }
+  const child: ChildProcess = spawn('npm', ['start'], { cwd: ROOT, env, stdio: 'ignore', detached: true });
+  const pid = child.pid!;
+  log(`server pid ${pid} (process group) on port ${port}, ${MODE}`);
+  const stop = () => {
     try {
-      if ((await fetch(`${baseUrl}/api/health`)).ok) return { baseUrl, stop: () => child.kill('SIGTERM') };
+      process.kill(-pid, 'SIGTERM'); // our own group only
+    } catch {
+      /* already gone */
+    }
+  };
+  const baseUrl = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 120; i++) {
+    try {
+      if ((await fetch(`${baseUrl}/api/health`)).ok) return { baseUrl, stop };
     } catch {
       /* not up yet */
     }
     await sleep(250);
   }
-  child.kill('SIGKILL');
+  stop();
   throw new Error('server did not start');
 }
+
+// ------------------------------------------------------------------ rehearsal stubs (no real calls)
+
+/** Rehearsal only: the four provider-backed endpoints answered in the page from the clip fixtures, with live-like delays. */
+async function installStubs(ctx: import('playwright').BrowserContext) {
+  const FIX = path.join(ROOT, 'scripts/fixtures/transcripts');
+  const json = (route: import('playwright').Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  const asLang = (v: unknown): Lang | undefined => (v === 'ta' || v === 'hi' || v === 'kn' || v === 'en' ? v : undefined);
+  let k = 0;
+  await ctx.route('**/api/stt**', async (route) => {
+    // keep what the app would have sent to Scribe, to check the virtual mic really carries the clip
+    const wav = route.request().postDataBuffer();
+    if (wav) fs.writeFileSync(path.join(OUT, `stt-${k++}-${pressedClip}.wav`), wav);
+    await sleep(1500);
+    const t = readJson<{ text: string; words: unknown[] }>(path.join(FIX, `${pressedClip}.json`));
+    return json(route, { text: t.text, words: t.words, language: 'tam', provider: 'elevenlabs' });
+  });
+  await ctx.route('**/api/parse', async (route) => {
+    await sleep(6000);
+    const b = JSON.parse(route.request().postData() ?? '{}');
+    return json(route, { ...parsePlan(b.transcript ?? '', b.words, asLang(b.lang)), provider: 'openai' });
+  });
+  await ctx.route('**/api/classify', async (route) => {
+    await sleep(4000);
+    const b = JSON.parse(route.request().postData() ?? '{}');
+    return json(route, { ...classifyFollowUp(b.words ?? '', b.dose, asLang(b.lang)), provider: 'openai' });
+  });
+  await ctx.route('**/api/answer', async (route) => {
+    await sleep(4000);
+    const b = JSON.parse(route.request().postData() ?? '{}');
+    return json(route, { ...answerQuestion(b.question ?? '', b.plan as Plan, asLang(b.lang)), provider: 'openai' });
+  });
+}
+
+/** The demo clip fed in by the last press() (names the transcript and the rehearsal fixture). */
+let pressedClip = '';
+/** The language mix selected on the switcher. */
+let curLang: keyof typeof DEMO_SCRIPTS = 'ta';
 
 // ------------------------------------------------------------------ page-side helpers
 
 const SILENT_INIT = `(() => {
   window.__SOLLU_SILENT__ = true;
+  // A clip routed into Web Audio (the virtual mic) must not be muted, or Scribe hears silence; its only
+  // output is the MediaStream (the app connects nothing else when silent, and destination links are zeroed below).
+  try {
+    const oms = AudioContext.prototype.createMediaElementSource;
+    AudioContext.prototype.createMediaElementSource = function (el) { el.__routed = true; return oms.call(this, el); };
+  } catch {}
   const origPlay = HTMLMediaElement.prototype.play;
-  HTMLMediaElement.prototype.play = function (...a) { try { this.muted = true; this.volume = 0; } catch {} return origPlay.apply(this, a); };
+  HTMLMediaElement.prototype.play = function (...a) {
+    try { if (this.__routed) { this.muted = false; this.volume = 1; } else { this.muted = true; this.volume = 0; } } catch {}
+    return origPlay.apply(this, a);
+  };
   try { if (window.speechSynthesis) Object.defineProperty(window.speechSynthesis, 'speak', { configurable: true, writable: true, value: () => {} }); } catch {}
   try {
     const oc = AudioNode.prototype.connect; const sinks = new WeakMap();
     AudioNode.prototype.connect = function (d, ...r) {
-      if (typeof AudioDestinationNode !== 'undefined' && d instanceof AudioDestinationNode) {
+      // an OfflineAudioContext renders to memory (the app resamples recordings with one): never zero that
+      if (typeof AudioDestinationNode !== 'undefined' && d instanceof AudioDestinationNode && !(this.context instanceof OfflineAudioContext)) {
         let s = sinks.get(this.context);
         if (!s) { s = this.context.createGain(); s.gain.value = 0; oc.call(s, d); sinks.set(this.context, s); }
         if (this !== s) return oc.call(this, s, ...r);
@@ -84,16 +170,19 @@ const SILENT_INIT = `(() => {
 const AUDIO_HOOKS = `(() => {
   const ev = (window.__audioEvents = []);
   window.__playing = 0;
-  const sizes = (window.__blobSizes = {});
+  // The app replays its own recording of a clip (a blob: WAV); note which demo clip was last fed in when it was made.
+  const origin = (window.__blobOrigin = {});
+  let lastDemo = '';
   const oc = URL.createObjectURL;
-  URL.createObjectURL = function (o) { const u = oc.call(URL, o); try { if (o && typeof o.size === 'number') sizes[u] = o.size; } catch {} return u; };
+  URL.createObjectURL = function (o) { const u = oc.call(URL, o); origin[u] = lastDemo; return u; };
   const op = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (...a) {
     const el = this;
     if (!el.__hooked) {
       el.__hooked = true;
       el.addEventListener('playing', () => { window.__lastEl = el; el.__id = (window.__aid = (window.__aid || 0) + 1); window.__playing++; el.__on = true;
-        ev.push({ kind: 'start', id: el.__id, t: Date.now() / 1000, src: el.currentSrc || el.src, size: sizes[el.currentSrc || el.src], at: el.currentTime, rate: el.playbackRate }); });
+        const src = el.currentSrc || el.src; const m = src.match(/\\/demo\\/audio\\/([^/?#.]+)/); if (m) lastDemo = m[1];
+        ev.push({ kind: 'start', id: el.__id, t: Date.now() / 1000, src, origin: m ? m[1] : origin[src], at: el.currentTime, rate: el.playbackRate }); });
       const end = (why) => () => { if (!el.__on) return; el.__on = false; window.__playing--;
         ev.push({ kind: 'end', id: el.__id, why, t: Date.now() / 1000, at: el.currentTime }); };
       el.addEventListener('pause', end('pause'));
@@ -219,6 +308,12 @@ async function closeOn(page: Page, loc: Locator, s: number, name: string) {
   shots[name] = { cx: r.x + r.w / 2, cy: r.y + r.h / 2, s };
 }
 
+/** While the doctor talks: the waveform sheet, with the transcript area above it where Scribe's words land. */
+async function listeningShot(page: Page) {
+  await closeOn(page, page.getByTestId('doctor-listening-sheet'), 1.55, 'listening');
+  shots.listening.cy -= 110;
+}
+
 /** On-screen English caption with no audio of its own (e.g. a Tamil chat bubble). */
 const caption = (who: string, text: string, dur: number) => mark('caption', { who, text, dur });
 
@@ -263,6 +358,8 @@ async function press(page: Page, loc: Locator, feedTestId: string, label: string
   await sleep(220);
   await page.evaluate(() => (window as unknown as { __cursorClick(): void }).__cursorClick());
   mark('click', { label });
+  const kind = feedTestId.includes('doctor') ? 'doctor' : feedTestId.includes('question') ? 'question' : 'reply';
+  pressedClip = DEMO_SCRIPTS[curLang].clips[kind];
   await page.evaluate((id) => (document.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement).click(), feedTestId);
 }
 
@@ -295,38 +392,112 @@ async function say(id: string, vo: Record<string, number>, after = 350) {
   await sleep(Math.max(0, vo[id] * 1000 + after));
 }
 
-async function main() {
-  const vo = voDurations();
-  fs.rmSync(OUT, { recursive: true, force: true });
-  fs.mkdirSync(path.join(OUT, 'frames'), { recursive: true });
+/** Every provider-backed call the page made, with its live response (transcripts and plans only). */
+const api: { path: string; status: number; ms: number; clip?: string; body: unknown }[] = [];
+const sttWords = (clip: string) =>
+  (api.filter((a) => a.path === '/api/stt' && a.clip === clip).pop()?.body as { words?: { text: string; start: number; end: number }[] } | undefined)?.words ?? [];
 
-  const server = process.env.BASE_URL ? null : await startServer();
-  const baseUrl = process.env.BASE_URL ?? server!.baseUrl;
-  const cfg = await (await fetch(`${baseUrl}/api/config`)).json();
-  log(`server ${baseUrl} config ${JSON.stringify(cfg)}`);
-  if (!cfg.ready) {
-    server?.stop();
-    throw new Error(`keys not set (${(cfg.missing ?? []).join(', ')}): add them to .env and run again`);
+/**
+ * After a clip: "Thinking" until `done` shows. A narration slot may already be running; the wait is
+ * marked (wait-start/-end) so the edit can speed it up and label it. With `words`, the transcript's
+ * arrival splits it: Scribe's part, then the transcript held on screen at real speed, then OpenAI's part.
+ */
+async function thinkWait(page: Page, done: Locator, words?: Locator) {
+  if (words && !(await words.isVisible().catch(() => false))) {
+    mark('wait-start', { what: 'Scribe' });
+    await words.waitFor({ state: 'visible', timeout: 60_000 });
+    mark('wait-end');
   }
+  if (words) await sleep(2200); // the transcript, on screen at real speed
+  if (!(await done.isVisible().catch(() => false))) {
+    mark('wait-start', { what: words ? 'OpenAI' : 'Scribe + OpenAI' });
+    await done.waitFor({ state: 'visible', timeout: 60_000 });
+    mark('wait-end');
+  }
+}
 
+async function launch() {
   const browser = await chromium.launch({
     headless: true,
-    args: ['--use-mock-keychain', '--password-store=basic', '--autoplay-policy=no-user-gesture-required', '--hide-scrollbars'],
+    // --mute-audio: the browser's output is muted as well (the Web Audio graph and the virtual mic still run)
+    args: ['--use-mock-keychain', '--password-store=basic', '--autoplay-policy=no-user-gesture-required', '--hide-scrollbars', '--mute-audio'],
   });
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   await ctx.addInitScript({ content: SILENT_INIT });
   await ctx.addInitScript({ content: AUDIO_HOOKS });
   await ctx.addInitScript({ content: STAGE });
+  return { browser, ctx };
+}
+
+/** A still of the app started without keys: the "key not set" banner and the disabled Start visit. */
+async function noKeyShot(baseUrl: string) {
+  const { browser, ctx } = await launch();
+  const page = await ctx.newPage();
+  await page.goto(baseUrl, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+  await page.getByTestId('lang-ta').click();
+  await page.addStyleTag({ content: STAGE_CSS });
+  await page.getByTestId('keys-banner').waitFor({ state: 'visible', timeout: 10_000 });
+  await sleep(600);
+  const out = path.join(VIDEO_DIR, 'build', 'nokey.png');
+  await page.screenshot({ path: out });
+  log(`banner: ${await page.getByTestId('keys-banner').innerText()} → ${out}`);
+  await browser.close();
+}
+
+async function main() {
+  const server = process.env.BASE_URL ? null : await startServer();
+  const baseUrl = process.env.BASE_URL ?? server!.baseUrl;
+  try {
+    const cfg = await (await fetch(`${baseUrl}/api/config`)).json();
+    log(`server ${baseUrl} config ${JSON.stringify(cfg)}`);
+    if (MODE === 'no-keys') {
+      if (cfg.ready) throw new Error('--no-keys: the server has keys');
+      return await noKeyShot(baseUrl);
+    }
+    if (!cfg.ready) throw new Error(`keys not set (${(cfg.missing ?? []).join(', ')}): add them to .env and run again`);
+    await record(baseUrl);
+  } finally {
+    server?.stop();
+  }
+}
+
+async function record(baseUrl: string) {
+  const vo = voDurations();
+  fs.rmSync(OUT, { recursive: true, force: true, maxRetries: 5 });
+  fs.mkdirSync(path.join(OUT, 'frames'), { recursive: true });
+
+  const { browser, ctx } = await launch();
+  if (MODE === 'rehearse') await installStubs(ctx);
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('request', (r) => {
     if (/api\.(elevenlabs|openai)\.(io|com)/.test(r.url())) errors.push(`external call ${r.url()}`);
   });
+  const sent = new Map<import('playwright').Request, { t: number; clip: string }>();
+  page.on('request', (r) => {
+    if (/\/api\/(stt|parse|classify|answer)/.test(r.url())) sent.set(r, { t: Date.now(), clip: pressedClip });
+  });
+  page.on('response', async (res) => {
+    const m = res.url().match(/\/api\/(stt|parse|classify|answer)/);
+    if (!m) return;
+    const s = sent.get(res.request());
+    let body: unknown = null;
+    try {
+      body = await res.json();
+    } catch {
+      /* not json */
+    }
+    if (m[1] === 'stt' && body && typeof body === 'object') delete (body as Record<string, unknown>).audio; // keep it small
+    api.push({ path: `/api/${m[1]}`, status: res.status(), ms: s ? Date.now() - s.t : 0, clip: s?.clip, body });
+    log(`${m[1]} ${res.status()} ${s ? Date.now() - s.t : '?'} ms (${s?.clip})`);
+  });
 
   await page.goto(baseUrl, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
   await page.getByTestId('lang-ta').click();
+  curLang = 'ta';
   await page.getByTestId('speaker-doctor-play').waitFor({ state: 'attached' });
   await page.addStyleTag({ content: STAGE_CSS });
   await sleep(300);
@@ -357,9 +528,12 @@ async function main() {
     await press(page, page.getByTestId('start-visit'), 'speaker-doctor-play', 'Start visit (doctor speaks)');
     await waitAudioStart(page);
     await park(page, 1560, 1010);
-    await camera(page, 'doctor', 0);
-    await page.getByTestId('doctor-review').waitFor({ state: 'visible', timeout: 60_000 });
-    await audioIdle(page, 250);
+    await listeningShot(page);
+    await camera(page, 'listening', 0);
+    await audioIdle(page, 250, 60_000); // the clip has played: now Scribe, then OpenAI
+    await say('scribe', vo, 150);
+    await thinkWait(page, page.getByTestId('doctor-review'), page.getByTestId('doctor-transcript').locator('span').first());
+    await sleep(300);
     await camera(page, 'review', 500);
     mark('review-visible');
 
@@ -398,7 +572,8 @@ async function main() {
     await audioIdle(page, 250);
     await park(page, 120, 1000);
     const ans = page.getByTestId('msg-answer').last();
-    await ans.waitFor({ state: 'visible', timeout: 30_000 });
+    await thinkWait(page, ans);
+    await sleep(400);
     await closeOn(page, ans, 2.0, 'answer');
     await camera(page, 'answer', 0);
     await say('answer', vo, -650);
@@ -420,7 +595,7 @@ async function main() {
     await press(page, page.locator('.inbar button.talk'), 'speaker-patient-reply', 'Or just say it (patient replies)');
     await waitAudioStart(page);
     await audioIdle(page, 250);
-    await page.getByTestId('msg-logged').last().waitFor({ state: 'visible', timeout: 30_000 });
+    await thinkWait(page, page.getByTestId('msg-logged').last());
     await park(page, 1500, 1000); // a beat on "taken" in her chat before the doctor's side
     const flag = page.getByTestId('doctor-followups').getByTestId('flag-card').first();
     await flag.waitFor({ state: 'visible', timeout: 15_000 });
@@ -431,30 +606,33 @@ async function main() {
     await say('flag', vo, -650);
     await click(page, flag.locator('button').first(), 'flag: Lakshmi clip');
     await waitAudioStart(page);
-    // Play only the problem words ("கொஞ்சம் தலை சுத்துது"), not the whole reply again.
-    await page.evaluate(() => {
+    // Play only the problem words ("கொஞ்சம் தலை சுத்துது"), found in Scribe's live word times for her reply.
+    const rw = sttWords('patient-reply-ta');
+    const pw = rw.find((w) => w.text.includes('கொஞ்ச')) ?? rw[Math.min(4, rw.length - 1)];
+    const seek = pw ? Math.max(0, pw.start - 0.15) : 3.85;
+    mark('flag-seek', { seek });
+    await page.evaluate((t) => {
       const el = (window as unknown as { __lastEl?: HTMLMediaElement }).__lastEl;
       if (!el) return;
       el.pause();
-      el.currentTime = 3.85;
+      el.currentTime = t;
       void el.play();
-    });
+    }, seek);
     await park(page, 1500, 1000);
     await audioIdle(page, 300);
     await sleep(700);
 
-    // ---- Hindi and Kannada: the switch and most of each clip are cut ("skip"); a burst of the voice and the plan stay
+    // ---- Hindi and Kannada: the switch, the rest of each clip and its wait are cut ("skip"); a burst of the voice and the plan stay
     await camera(page, 'review', 0);
     await say('langs', vo, 250);
-    // Each: a burst of the (generated) doctor voice with its live transcript, then the plan it produced.
-    // Sharma ji's demo plan has Lakshmi's drugs, so its caption says it came from Hindi speech.
     const LANGS = [
-      ['hi', 'Hindi + English', 'Sharma ji', 'OK Sharma ji, this BP tablet…', "Sharma ji's plan, from Hindi speech"],
-      ['kn', 'Kannada + English', 'Manjunath', 'OK sir, this BP tablet…', "Manjunath's plan: Telmisartan 40, Atorvastatin 10"],
+      ['hi', 'Hindi + English', 'Sharma ji', 'OK Sharma ji, this BP tablet…'],
+      ['kn', 'Kannada + English', 'Manjunath', 'OK sir, this BP tablet…'],
     ] as const;
-    for (const [l, label, who, said, planCap] of LANGS) {
+    for (const [l, label, who, said] of LANGS) {
       mark('skip-start');
       await page.evaluate((id) => (document.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement).click(), `lang-${l}`);
+      curLang = l;
       await sleep(400);
       await page.evaluate(() => (document.querySelector('[data-testid="tab-today"]') as HTMLButtonElement | null)?.click());
       await page.evaluate((r) => (window as unknown as { __camera(r: Shot | null): void }).__camera(r), shots.review);
@@ -465,31 +643,35 @@ async function main() {
       mark('skip-end');
       await press(page, page.getByTestId('start-visit'), 'speaker-doctor-play', `Start visit · ${who}`);
       await waitAudioStart(page);
-      await camera(page, 'doctor', 0);
+      await listeningShot(page);
+      camShot = '';
+      await camera(page, 'listening', 0);
       caption(`${label} · generated voice`, said, 2.7);
       await sleep(2700);
       mark('skip-start');
-      await page.getByTestId('doctor-review').waitFor({ state: 'visible', timeout: 60_000 });
+      await page.getByTestId('doctor-review').waitFor({ state: 'visible', timeout: 90_000 });
       await audioIdle(page, 250);
       await page.evaluate((r) => (window as unknown as { __camera(r: Shot | null): void }).__camera(r), shots.review);
       camShot = 'review';
       await sleep(1300);
       mark('skip-end');
-      caption(label, planCap, 2.2);
-      await sleep(2200);
+      const meds = (await page.getByTestId('med-card').allInnerTexts()).map((t) => t.split('\n')[0].trim());
+      mark('plan', { lang: l, meds });
+      caption(label, `${who}'s plan: ${meds.join(', ')}`, 2.4);
+      await sleep(2400);
     }
     mark('rec-end');
   } finally {
     await sleep(300);
     await cdp.send('Page.stopScreencast').catch(() => {});
-    const audio = await page.evaluate(() => ({
-      ev: (window as unknown as { __audioEvents: unknown[] }).__audioEvents,
-    }));
+    const audio = await page.evaluate(() => (window as unknown as { __audioEvents: unknown[] }).__audioEvents);
     writeJson(path.join(OUT, 'frames.json'), frames);
-    writeJson(path.join(OUT, 'events.json'), { shots, events, audio: audio.ev, errors, viewport: { W, H } });
+    writeJson(path.join(OUT, 'events.json'), { mode: MODE, shots, events, audio, errors, viewport: { W, H } });
+    writeJson(path.join(OUT, 'api.json'), api);
     await browser.close();
-    server?.stop();
   }
+  const count = (p: string) => api.filter((a) => a.path === p).length;
+  log(`API calls: stt ${count('/api/stt')}, parse ${count('/api/parse')}, answer ${count('/api/answer')}, classify ${count('/api/classify')} (${MODE})`);
   if (errors.length) log(`page errors: ${errors.join(' | ')}`);
   log(`${frames.length} frames, ${events.length} events → ${OUT}`);
 }

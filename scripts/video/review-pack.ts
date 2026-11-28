@@ -46,7 +46,10 @@ interface TL {
   shots: { at: number; what: string }[];
 }
 const tl = readJson<TL>(path.join(VIDEO_DIR, 'build', 'timeline.json'));
-const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+const fmt = (s: number) => {
+  const d = Math.round(s * 10);
+  return `${Math.floor(d / 600)}:${((d % 600) / 10).toFixed(1).padStart(4, '0')}`;
+};
 const rowsOut: { at: number; col: string; text: string }[] = [];
 for (const s of tl.shots) rowsOut.push({ at: s.at, col: 'SHOT', text: s.what });
 for (const a of tl.audio)

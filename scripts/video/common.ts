@@ -6,11 +6,24 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** Main checkout (worktrees share its .git), where the git-ignored hack/ folder lives. */
-const MAIN = path.dirname(path.resolve(ROOT, execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: ROOT }).toString().trim()));
+export const MAIN = path.dirname(path.resolve(ROOT, execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: ROOT }).toString().trim()));
 /** Media and work files live outside git: VIDEO_DIR, default hack/round2/video of the main checkout. */
 export const VIDEO_DIR = path.resolve(process.env.VIDEO_DIR ?? path.join(MAIN, 'hack/round2/video'));
 export const VO_DIR = path.join(VIDEO_DIR, 'vo2');
 export const NARRATION = path.join(VIDEO_DIR, 'narration.json');
+/** The .env with the real keys (never printed or copied): ENV_FILE, default the main checkout's .env. */
+export const ENV_FILE = path.resolve(process.env.ENV_FILE ?? path.join(MAIN, '.env'));
+
+/** Read KEY=value pairs from ENV_FILE (only the names asked for). Values never leave this process's callers. */
+export function readEnvFile(names: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!fs.existsSync(ENV_FILE)) return out;
+  for (const line of fs.readFileSync(ENV_FILE, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/);
+    if (m && names.includes(m[1])) out[m[1]] = m[2].trim().replace(/^['"]|['"]$/g, '');
+  }
+  return out;
+}
 
 export interface Narration {
   voice_id: string;
