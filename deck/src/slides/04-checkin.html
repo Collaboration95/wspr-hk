@@ -1,0 +1,29 @@
+<section class="slide" id="s4">
+  <h2 data-enter>At tablet time, Sollu checks in. <span class="sw lt">She answers by voice.</span></h2>
+  <div class="beats">
+    <div class="beat">
+      <div class="phone app wiggle" style="--r:-2deg;--t:.1"><img src="../assets/shots/checkin.png" alt="9 PM check-in message with the doctor's clip and three answer tiles"></div>
+      <p data-enter style="--t:.3"><b class="mono">9:00 PM</b> Sollu asks <span class="ta">“☾ Night tablet நேரம் · சாப்டீங்களா?”</span> and plays the doctor’s clip.</p>
+    </div>
+    <div class="beat">
+      <div class="phone app wiggle" style="--r:2deg;--t:.25"><img src="../assets/shots/logged.png" alt="Her voice reply is logged as taken and the dizziness is flagged"></div>
+      <p data-enter style="--t:.45"><b class="mono">9:01 PM</b> She says <span class="ta">“tablet சாப்பிட்டேன்… ஆனா கொஞ்சம் தலை சுத்துது”</span>. Sollu logs the tablet as taken and flags the dizziness.</p>
+    </div>
+    <div class="beat">
+      <div class="phone app wiggle" style="--r:-1deg;--t:.4"><img src="../assets/shots/followups.png" alt="Doctor's Follow-ups tab showing Lakshmi's flag with her voice"></div>
+      <p data-enter style="--t:.6"><b class="mono">Doctor’s phone</b> Dr. Priya sees only the flag, in Lakshmi’s words and voice, with Call back.</p>
+    </div>
+  </div>
+  <aside class="notes"><b>Say</b>Then a follow-up agent takes over. At 9 PM it checks in: night tablet time, did you take it? Lakshmi replies by voice: “I took it, but I feel a little dizzy.” Sollu logs the tablet as taken, flags the dizziness, and the doctor sees it in Follow-ups with her own voice. Only flags reach the doctor, not every reply. Red flags go straight to 108.<b>Do</b>Fast-forward to 9 PM in the demo toolbar, answer by voice, show the doctor’s Follow-ups tab.</aside>
+</section>
+
+<style>
+#s4{--field:var(--f4);color:var(--on)}
+#s4 h2{font-size:84px}
+#s4 .beats{display:grid;grid-template-columns:repeat(3,1fr);gap:56px;margin-top:44px}
+#s4 .beat{display:flex;flex-direction:column;align-items:center;gap:26px}
+#s4 .phone.app{--w:272px}
+#s4 p{align-self:stretch;font-size:27px;line-height:1.38;color:var(--on-2)}
+#s4 p b{display:block;color:#FFC65A;font-size:26px;font-weight:600;margin-bottom:6px}
+#s4 p .ta{color:var(--on)}
+</style>

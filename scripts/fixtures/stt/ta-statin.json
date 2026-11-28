@@ -1,0 +1,106 @@
+{
+  "id": "ta-statin",
+  "lang": "ta",
+  "voiceId": "gqFUMFHCD2nbbcYVtPGB",
+  "script": "சரிங்க, Atorvastatin twenty ராத்திரி ஒண்ணு. Pantoprazole forty காலையில வெறும் வயித்துல. Lipid test next week பண்ணிட்டு வாங்க.",
+  "expected": {
+    "medicines": [
+      {
+        "name": "Atorvastatin",
+        "strength": "20",
+        "times": [
+          "night"
+        ]
+      },
+      {
+        "name": "Pantoprazole",
+        "strength": "40",
+        "times": [
+          "morning"
+        ],
+        "food": "before"
+      }
+    ],
+    "tests": [
+      "lipid"
+    ]
+  },
+  "text": "சரிங்க Atorvastatin 20 ராத்திரி ஒன்னு Pantoprazole 40 காலையில வெறும் வயித்துல Lipitor next week பண்ணிட்டு வாங்க.",
+  "words": [
+    {
+      "text": "சரிங்க",
+      "start": 0.06,
+      "end": 0.36
+    },
+    {
+      "text": "Atorvastatin",
+      "start": 0.46,
+      "end": 1.14
+    },
+    {
+      "text": "20",
+      "start": 1.2,
+      "end": 1.44
+    },
+    {
+      "text": "ராத்திரி",
+      "start": 1.5,
+      "end": 1.82
+    },
+    {
+      "text": "ஒன்னு",
+      "start": 1.86,
+      "end": 2.18
+    },
+    {
+      "text": "Pantoprazole",
+      "start": 2.36,
+      "end": 2.96
+    },
+    {
+      "text": "40",
+      "start": 3.08,
+      "end": 3.34
+    },
+    {
+      "text": "காலையில",
+      "start": 3.44,
+      "end": 3.78
+    },
+    {
+      "text": "வெறும்",
+      "start": 3.84,
+      "end": 4.019
+    },
+    {
+      "text": "வயித்துல",
+      "start": 4.059,
+      "end": 4.42
+    },
+    {
+      "text": "Lipitor",
+      "start": 4.94,
+      "end": 5.32
+    },
+    {
+      "text": "next",
+      "start": 5.38,
+      "end": 5.54
+    },
+    {
+      "text": "week",
+      "start": 5.58,
+      "end": 5.7
+    },
+    {
+      "text": "பண்ணிட்டு",
+      "start": 5.74,
+      "end": 6.02
+    },
+    {
+      "text": "வாங்க.",
+      "start": 6.06,
+      "end": 6.3
+    }
+  ]
+}

@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sollu brand</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@700;800&family=DM+Serif+Display:ital@1&family=EB+Garamond:ital,wght@0,500;1,500&family=Figtree:wght@400;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+Tamil:wght@400;600&family=Noto+Serif+Tamil:wght@500&family=Noto+Sans+Kannada:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --cream:#FFF6E5; --paper:#FFFDF8; --ink:#211A16; --muted:#8C8073; --line:#EADFCC;
+    --marigold:#F4A62A; --marigold-soft:#FCE7BF; --terracotta:#E2603A; --voice:#EEDCFF; --voice-ink:#6E4A9E; --leaf:#1F6B54; --chat:#F5ECDD; --board:#FFCF26; --announce:#0041CA;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Figtree, 'Noto Sans Tamil', 'Noto Sans Kannada', system-ui, sans-serif; color:var(--ink); }
+  .sheet { background:var(--cream); border-radius:var(--radius,14px); padding:16px; display:flex; flex-direction:column; gap:26px; }
+  .label { font:600 10px/1 'JetBrains Mono', monospace; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin-bottom:10px; }
+  .display { font-family:'EB Garamond', 'Noto Serif Tamil', serif; font-weight:500; font-size:30px; line-height:1.1; letter-spacing:-.01em; }
+  .display i { position:relative; white-space:nowrap; }
+  .display i::after { content:""; position:absolute; left:-2px; right:-4px; bottom:-5px; height:8px;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 8' preserveAspectRatio='none'%3E%3Cpath d='M1 5 C 25 1, 55 8, 99 3' stroke='%23E2603A' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center/100% 100%; }
+  .row { display:flex; flex-wrap:wrap; gap:12px; }
+  .card { background:var(--paper); border:1.5px solid var(--line); border-radius:16px; padding:14px; }
+  .sw { width:calc((100% - 5*8px)/6); min-width:92px; }
+  .sw .c { height:46px; border-radius:12px; border:1.5px solid rgba(33,26,22,.12); }
+  .sw .n { font:600 11px/1.3 Figtree; margin-top:5px; }
+  .sw .h { font:10px/1.2 'JetBrains Mono', monospace; color:var(--muted); }
+  .concept { flex:1; min-width:200px; display:flex; flex-direction:column; align-items:center; gap:8px; text-align:center; }
+  .appicon { width:96px; height:96px; border-radius:24px; display:flex; align-items:center; justify-content:center; border:1.5px solid rgba(33,26,22,.1); }
+  .small { font-size:12px; color:var(--muted); line-height:1.4; }
+  .pick { font:700 10px/1 'JetBrains Mono', monospace; background:var(--ink); color:var(--cream); padding:4px 8px; border-radius:999px; }
+  .states { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; }
+  .state { display:flex; flex-direction:column; align-items:center; gap:4px; background:var(--paper); border:1.5px solid var(--line); border-radius:14px; padding:10px 4px 8px; }
+  .state b { font-size:11px; } .state span { font-size:10px; color:var(--muted); text-align:center; }
+  @media (max-width:560px){ .states { grid-template-columns:repeat(3,1fr); } }
+  /* in-context */
+  .ctx { display:flex; gap:14px; flex-wrap:wrap; }
+  .chat { flex:1; min-width:280px; background:var(--chat); border-radius:20px; padding:14px; display:flex; flex-direction:column; gap:8px;
+    background-image:radial-gradient(rgba(140,128,115,.18) 1px, transparent 1.2px); background-size:14px 14px; }
+  .msg { display:flex; gap:8px; align-items:flex-end; }
+  .bub { background:var(--paper); border-radius:16px 16px 16px 4px; padding:10px 12px; font-size:14px; line-height:1.45; max-width:85%; border:1px solid var(--line); }
+  .bub .t { display:block; text-align:right; font:10px 'JetBrains Mono', monospace; color:var(--muted); margin-top:4px; }
+  .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:8px; }
+  .tile { border:1.5px solid var(--ink); border-radius:14px; padding:8px 4px; text-align:center; font-size:13px; font-weight:600; background:var(--paper); }
+  .tile .e { display:block; font-size:18px; margin-bottom:2px; }
+  .tile.yes { background:var(--leaf); color:#fff; border-color:var(--leaf); }
+  .clip { display:flex; align-items:center; gap:8px; background:var(--voice); border-radius:999px; padding:5px 10px 5px 5px; margin:6px 0; }
+  .clip .p { width:24px; height:24px; border-radius:50%; background:var(--ink); color:#fff; font-size:9px; display:flex; align-items:center; justify-content:center; }
+  .clip .s { font:600 10px 'JetBrains Mono', monospace; color:var(--voice-ink); border:1px solid var(--voice-ink); border-radius:999px; padding:0 5px; }
+  .doc { flex:1; min-width:260px; background:var(--paper); border:1.5px solid var(--line); border-radius:20px; padding:16px; display:flex; flex-direction:column; gap:10px; }
+  .pill { border-radius:999px; padding:10px 16px; font-weight:700; font-size:14px; text-align:center; }
+  .pill.dark { background:var(--ink); color:var(--cream); }
+  .pill.line { border:1.5px solid var(--ink); }
+  .stepper { display:inline-flex; align-items:center; gap:8px; font:600 14px 'JetBrains Mono', monospace; }
+  .stepper b { width:28px; height:28px; border-radius:50%; border:1.5px solid var(--ink); display:inline-flex; align-items:center; justify-content:center; font-weight:600; }
+  .tp { display:inline-block; border:1.5px solid var(--ink); border-radius:999px; padding:2px 9px; font-size:12px; }
+  .tp.on { background:var(--ink); color:var(--cream); }
+
+  /* station motif (from the hackathon site) */
+  .board { position:relative; background:var(--board); border:3px solid var(--ink); border-radius:8px; padding:4px; box-shadow:0 10px 18px -10px rgba(33,26,22,.35); }
+  .board .in { border:1.5px solid var(--ink); border-radius:4px; text-align:center; }
+  .board .greet { font:700 13px/1 'Noto Sans Tamil','Noto Sans Kannada',sans-serif; padding-top:8px; }
+  .board .ttl { font:800 26px/1 'DM Sans', sans-serif; letter-spacing:-.01em; padding:6px 10px 8px; text-transform:uppercase; }
+  .board .pf { border-top:1.5px solid var(--ink); font:700 9.5px/1 'DM Sans'; letter-spacing:.18em; padding:6px 0; text-transform:uppercase; }
+  .poles { display:flex; justify-content:space-between; padding:0 18%; height:34px; }
+  .poles i { width:7px; background:repeating-linear-gradient(var(--ink) 0 6px, #fff 6px 12px); border:1px solid var(--ink); }
+  .ann { display:inline-flex; gap:8px; align-items:flex-start; border:1.5px solid var(--ink); border-radius:12px; padding:8px 12px; position:relative; max-width:320px; }
+  .ann::after { content:""; position:absolute; left:28px; bottom:-8px; width:12px; height:12px; background:inherit; border-right:1.5px solid var(--ink); border-bottom:1.5px solid var(--ink); transform:rotate(45deg); }
+  .ann .k { font:italic 14px/1.2 'DM Serif Display', serif; }
+  .ann .v { font-size:12.5px; line-height:1.35; }
+  .ann.lav { background:var(--voice); } .ann.blue { background:var(--announce); color:#fff; border-color:var(--announce); }
+  .ann.blue::after { border-color:var(--announce); }
+  .stn { flex:1; min-width:250px; display:flex; flex-direction:column; align-items:center; gap:0; }
+</style>
+</head>
+<body>
+<div class="sheet">
+
+  <div>
+    <div class="label">Sollu · brand v3 · "Warm Flow" · final</div>
+    <div class="display">Just talk to your patient. <i>Sollu takes the note.</i></div>
+    <div class="display" style="font-size:22px;margin-top:10px">மருந்து நேரம், <i>டாக்டர் குரலில்.</i></div>
+    <div class="small" style="margin-top:8px">EB Garamond + Noto Serif Tamil for display · Figtree for UI · JetBrains Mono for doses &amp; time · italic accent word with a terracotta swash</div>
+  </div>
+
+  <div>
+    <div class="label">Palette</div>
+    <div class="row" style="gap:8px">
+      <div class="sw"><div class="c" style="background:#FFF6E5"></div><div class="n">cream</div><div class="h">#FFF6E5</div></div>
+      <div class="sw"><div class="c" style="background:#FFFDF8"></div><div class="n">paper</div><div class="h">#FFFDF8</div></div>
+      <div class="sw"><div class="c" style="background:#211A16"></div><div class="n">ink</div><div class="h">#211A16</div></div>
+      <div class="sw"><div class="c" style="background:#F4A62A"></div><div class="n">marigold</div><div class="h">#F4A62A</div></div>
+      <div class="sw"><div class="c" style="background:#FCE7BF"></div><div class="n">marigold-soft</div><div class="h">#FCE7BF</div></div>
+      <div class="sw"><div class="c" style="background:#E2603A"></div><div class="n">terracotta</div><div class="h">#E2603A</div></div>
+      <div class="sw"><div class="c" style="background:#EEDCFF"></div><div class="n">voice</div><div class="h">#EEDCFF</div></div>
+      <div class="sw"><div class="c" style="background:#6E4A9E"></div><div class="n">voice-ink</div><div class="h">#6E4A9E</div></div>
+      <div class="sw"><div class="c" style="background:#1F6B54"></div><div class="n">leaf</div><div class="h">#1F6B54</div></div>
+      <div class="sw"><div class="c" style="background:#F5ECDD"></div><div class="n">chat-bg</div><div class="h">#F5ECDD</div></div>
+      <div class="sw"><div class="c" style="background:#EADFCC"></div><div class="n">line</div><div class="h">#EADFCC</div></div>
+      <div class="sw"><div class="c" style="background:#8C8073"></div><div class="n">muted</div><div class="h">#8C8073</div></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="label">Icon · final: A, Sollu the talking capsule</div>
+    <div class="row" style="gap:16px;align-items:flex-end">
+      <div class="concept" style="min-width:0;flex:none"><div class="appicon" style="width:120px;height:120px;border-radius:30px;background:var(--cream)" data-mascot="idle" data-size="96"></div><span class="small">app icon · cream</span></div>
+      <div class="concept" style="min-width:0;flex:none"><div class="appicon" style="width:120px;height:120px;border-radius:30px;background:var(--ink)" data-mascot="idle" data-size="96"></div><span class="small">app icon · ink</span></div>
+      <div class="concept" style="min-width:0;flex:none"><div class="appicon" style="width:64px;height:64px;border-radius:16px;background:var(--cream)" data-mascot="idle" data-size="50"></div><span class="small">64</span></div>
+      <div class="concept" style="min-width:0;flex:none"><div class="appicon" style="width:32px;height:32px;border-radius:8px;background:var(--cream)" data-mascot="idle" data-size="26"></div><span class="small">32</span></div>
+      <div class="concept" style="min-width:0;flex:none;flex-direction:row;gap:8px;align-items:center"><div data-mascot="idle" data-size="44"></div><span style="font:500 34px/1 'EB Garamond',serif">Sollu</span></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="label">Mascot states · Sollu reacts in the app and in chat</div>
+    <div class="states">
+      <div class="state"><div data-mascot="idle" data-size="72"></div><b>Idle</b><span>avatar in chat</span></div>
+      <div class="state"><div data-mascot="listening" data-size="72"></div><b>Listening</b><span>mouth = live bars</span></div>
+      <div class="state"><div data-mascot="thinking" data-size="72"></div><b>Thinking</b><span>processing</span></div>
+      <div class="state"><div data-mascot="happy" data-size="72"></div><b>Happy</b><span>taken / sent</span></div><b>Concerned</b><span>problem flagged</span></div><b>Night</b><span>night dose</span></div>
+    </div>
+  </div>
+
+
+  <div>
+    <div class="label">In context</div>
+    <div class="ctx">
+      <div class="chat">
+        <div style="align-self:center;font:10px 'JetBrains Mono';color:var(--muted);background:var(--paper);padding:2px 8px;border-radius:8px">9:00 PM</div>
+        <div class="msg">
+          <div data-mascot="idle" data-size="34"></div>
+          <div class="bub">
+            <b>☾ Night tablet நேரம்</b><br>Metformin · சாப்பாட்டுக்கு அப்புறம்
+            <div class="clip"><span class="p">▶</span><span id="clipbars"></span><span style="font:10px 'JetBrains Mono';color:var(--voice-ink)">0:04</span><span class="s">0.75×</span></div>
+            <b style="font-size:16px">சாப்டீங்களா?</b>
+            <div class="tiles"><div class="tile yes"><span class="e">✓</span>சாப்டேன்</div><div class="tile"><span class="e">⏰</span>அப்புறம்</div><div class="tile"><span class="e">⚠</span>சரியில்ல</div></div>
+            <span class="t">9:00 PM</span>
+          </div>
+        </div>
+        <div class="msg">
+          <div data-mascot="happy" data-size="34"></div>
+          <div class="bub">நன்றி அம்மா! 🙏 <b style="color:var(--leaf)">3 நாள் on time</b><span class="t">9:01 PM</span></div>
+        </div>
+      </div>
+      <div class="doc">
+        <div style="display:flex;align-items:center;gap:8px"><div data-mascot="thinking" data-size="30"></div><span style="font:600 11px 'JetBrains Mono';color:var(--muted)">LAKSHMI · 0:42</span></div>
+        <div class="display" style="font-size:22px">Did Sollu <i>get it right?</i></div>
+        <div style="border:1.5px solid var(--line);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center"><b>Metformin <span style="font:13px 'JetBrains Mono'">500 mg</span></b><span style="color:var(--voice-ink);font-size:12px">▶ clip</span></div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="stepper"><b>−</b>1<b>+</b></span><span class="tp">☀</span><span class="tp">◐</span><span class="tp on">☾</span><span class="tp on">after food</span></div>
+          <div style="font-size:12px;color:var(--muted)">from: <span style="background:var(--voice);color:var(--ink);border-radius:4px;padding:0 4px">Metformin 500 night-ல சாப்பாட்டுக்கு அப்புறம்</span></div>
+        </div>
+        <div class="pill dark">Yes, send to Lakshmi →</div>
+        <div class="pill line">● Say a fix</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const C = { ink:'#211A16', mar:'#F4A62A', soft:'#FCE7BF', cream:'#FFF6E5', terra:'#E2603A', voice:'#EEDCFF', vink:'#6E4A9E' };
+function mascot(state){
+  // body: pill-shaped speech bubble, left half marigold / right half soft cream, with tail
+  const body = `
+    <defs><clipPath id="L${state}"><rect x="0" y="0" width="60" height="120"/></clipPath></defs>
+    <path d="M30 78 L20 100 L50 80 Z" fill="${C.mar}" stroke="${C.ink}" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="8" y="16" width="104" height="66" rx="33" fill="${C.soft}" stroke="${C.ink}" stroke-width="3"/>
+    <rect x="9.5" y="17.5" width="101" height="63" rx="31.5" fill="${C.mar}" clip-path="url(#L${state})"/>
+    <path d="M60 17.5 V80.5" stroke="${C.ink}" stroke-width="2" opacity=".35"/>
+    <path d="M24 34 Q 30 26 40 25" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none" opacity=".6"/>`;
+  const cheeks = `<circle cx="36" cy="58" r="5" fill="${C.terra}" opacity=".35"/><circle cx="84" cy="58" r="5" fill="${C.terra}" opacity=".35"/>`;
+  let face = '';
+  if (state==='idle') face = `<circle cx="47" cy="45" r="4.5" fill="${C.ink}"/><circle cx="73" cy="45" r="4.5" fill="${C.ink}"/><path d="M52 57 Q60 64 68 57" stroke="${C.ink}" stroke-width="3" fill="none" stroke-linecap="round"/>` + cheeks;
+  if (state==='listening') face = `<circle cx="47" cy="42" r="4.5" fill="${C.ink}"/><circle cx="73" cy="42" r="4.5" fill="${C.ink}"/>` +
+    [6,12,18,11,7].map((h,i)=>`<rect x="${49+i*5}" y="${59-h/2}" width="3" height="${h}" rx="1.5" fill="${C.ink}"/>`).join('') +
+    `<path d="M116 38 q6 11 0 22" stroke="${C.vink}" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M106 42 q4 7 0 14" stroke="${C.vink}" stroke-width="3" fill="none" stroke-linecap="round" opacity=".6"/>` + cheeks;
+  if (state==='thinking') face = `<circle cx="51" cy="43" r="4.5" fill="${C.ink}"/><circle cx="77" cy="43" r="4.5" fill="${C.ink}"/><path d="M53 59 H67" stroke="${C.ink}" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="96" cy="10" r="3" fill="${C.ink}"/><circle cx="105" cy="6" r="3" fill="${C.ink}" opacity=".6"/><circle cx="114" cy="3" r="3" fill="${C.ink}" opacity=".3"/>` + cheeks;
+  if (state==='happy') face = `<path d="M42 47 Q47 39 52 47" stroke="${C.ink}" stroke-width="3.2" fill="none" stroke-linecap="round"/><path d="M68 47 Q73 39 78 47" stroke="${C.ink}" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+    <path d="M49 55 Q60 69 71 55 Z" fill="${C.ink}"/><path d="M106 12 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2z" fill="${C.mar}" stroke="${C.ink}" stroke-width="1.5"/>` + cheeks;
+  if (state==='concerned') face = `<path d="M41 36 L52 40" stroke="${C.ink}" stroke-width="3" stroke-linecap="round"/><path d="M79 36 L68 40" stroke="${C.ink}" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="47" cy="47" r="4" fill="${C.ink}"/><circle cx="73" cy="47" r="4" fill="${C.ink}"/><path d="M52 62 Q56 58 60 62 Q64 66 68 62" stroke="${C.ink}" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M100 18 q4 6 0 9 q-4 -3 0 -9z" fill="#7ab8e8" stroke="${C.ink}" stroke-width="1.2"/>`;
+  if (state==='sleepy') face = `<path d="M42 46 Q47 50 52 46" stroke="${C.ink}" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M68 46 Q73 50 78 46" stroke="${C.ink}" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M55 59 Q60 62 65 59" stroke="${C.ink}" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M104 4 a9 9 0 1 0 10 12 a7 7 0 1 1 -10 -12z" fill="${C.voice}" stroke="${C.ink}" stroke-width="1.5"/><text x="88" y="16" font-family="Figtree" font-weight="700" font-size="11" fill="${C.ink}">z</text>` + cheeks;
+  return `<svg viewBox="0 -2 122 106" overflow="visible">${body}${face}</svg>`;
+}
+let n=0;
+document.querySelectorAll('[data-mascot]').forEach(el=>{
+  const s=el.dataset.mascot, size=+el.dataset.size||72;
+  const html = mascot(s).replace(/id="L(\w+)"/,`id="L$1${n}"`).replace(/url\(#L(\w+)\)/,`url(#L$1${n})`); n++;
+  if (el.classList.contains('appicon')) el.innerHTML = `<div style="width:${size}px">${html}</div>`;
+  else { el.style.width=size+'px'; el.style.flex='none'; el.innerHTML = html; }
+});
+// clip waveform
+(function(){ const hs=[.3,.5,.8,.6,1,.7,.45,.8,.55,.35,.6,.9,.5,.3,.45]; const W=hs.length*5;
+  document.getElementById('clipbars').innerHTML = `<svg width="${W}" height="18" viewBox="0 0 ${W} 18">`+hs.map((h,i)=>`<rect x="${i*5}" y="${(18-h*16)/2}" width="3" height="${h*16}" rx="1.5" fill="${i<5?'#211A16':'#B9A6CF'}"/>`).join('')+`<circle cx="${5*5-1}" cy="9" r="3.5" fill="#6E4A9E"/></svg>`; })();
+</script>
+</body>
+</html>

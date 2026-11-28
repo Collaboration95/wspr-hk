@@ -1,0 +1,62 @@
+{
+  "text": "Night वाली tablet खाने से पहले लेनी है या बाद में?",
+  "words": [
+    {
+      "text": "Night",
+      "start": 0.12,
+      "end": 0.4
+    },
+    {
+      "text": "वाली",
+      "start": 0.46,
+      "end": 0.66
+    },
+    {
+      "text": "tablet",
+      "start": 0.72,
+      "end": 1.06
+    },
+    {
+      "text": "खाने",
+      "start": 1.14,
+      "end": 1.38
+    },
+    {
+      "text": "से",
+      "start": 1.44,
+      "end": 1.6
+    },
+    {
+      "text": "पहले",
+      "start": 1.66,
+      "end": 1.92
+    },
+    {
+      "text": "लेनी",
+      "start": 1.98,
+      "end": 2.24
+    },
+    {
+      "text": "है",
+      "start": 2.28,
+      "end": 2.4
+    },
+    {
+      "text": "या",
+      "start": 2.72,
+      "end": 2.84
+    },
+    {
+      "text": "बाद",
+      "start": 2.9,
+      "end": 3.14
+    },
+    {
+      "text": "में?",
+      "start": 3.2,
+      "end": 3.34
+    }
+  ],
+  "language": "hin",
+  "provider": "elevenlabs-cached"
+}

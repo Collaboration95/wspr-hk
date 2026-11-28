@@ -1,0 +1,610 @@
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Warm Flow tokens, mirrored as CSS variables for SVG and inline styles. */
+:root {
+  --cream: #fff6e5;
+  --paper: #fffdf8;
+  --ink: #211a16;
+  --muted: #8c8073;
+  --line: #eadfcc;
+  --marigold: #f4a62a;
+  --marigold-soft: #fce7bf;
+  --terracotta: #e2603a;
+  --voice: #eedcff;
+  --voice-ink: #6e4a9e;
+  --leaf: #1f6b54;
+  --chat-bg: #f5ecdd;
+  --sheet: #f2e8d6;
+  --board: #f7eedd;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+body {
+  margin: 0;
+  font-family: Figtree, 'Noto Sans Tamil', 'Noto Sans Devanagari', 'Noto Sans Kannada', system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--board);
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  font: inherit;
+  color: inherit;
+}
+:lang(ta) {
+  font-family: Figtree, 'Noto Sans Tamil', system-ui, sans-serif;
+}
+:lang(hi) {
+  font-family: Figtree, 'Noto Sans Devanagari', system-ui, sans-serif;
+}
+:lang(kn) {
+  font-family: Figtree, 'Noto Sans Kannada', system-ui, sans-serif;
+}
+
+/* ---------- primitives ported 1:1 from docs/design/screens.html ---------- */
+@layer components {
+  .mono {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+  }
+  .label {
+    font: 600 11px/1 'JetBrains Mono', monospace;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .sec {
+    font: 600 10.5px/1 'JetBrains Mono', monospace;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .swash {
+    position: relative;
+    white-space: nowrap;
+  }
+  .swash::after {
+    content: '';
+    position: absolute;
+    left: -2px;
+    right: -4px;
+    bottom: -5px;
+    height: 8px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 8' preserveAspectRatio='none'%3E%3Cpath d='M1 5 C 25 1, 55 8, 99 3' stroke='%23E2603A' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E")
+      no-repeat center/100% 100%;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1.5px solid var(--ink);
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: var(--paper);
+    white-space: nowrap;
+  }
+  .chip.dark {
+    background: var(--ink);
+    color: var(--cream);
+  }
+  .chip.soft {
+    border-color: var(--line);
+  }
+  .card {
+    background: var(--paper);
+    border: 1.5px solid var(--line);
+    border-radius: 18px;
+    padding: 11px 12px;
+  }
+  .pill {
+    border-radius: 999px;
+    padding: 13px 16px;
+    font-weight: 700;
+    font-size: 14.5px;
+    text-align: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: transform 0.12s, opacity 0.2s;
+  }
+  .pill:active {
+    transform: scale(0.98);
+  }
+  .pill.dark {
+    background: var(--ink);
+    color: var(--cream);
+  }
+  .pill.line {
+    border: 1.5px solid var(--ink);
+    background: var(--paper);
+  }
+  .pill:disabled {
+    opacity: 0.35;
+  }
+
+  .tag {
+    background: var(--voice);
+    border-radius: 5px;
+    padding: 0 3px;
+    animation: tagIn 0.4s ease-out;
+  }
+  .tag small {
+    font: 600 8px 'JetBrains Mono', monospace;
+    text-transform: uppercase;
+    color: var(--voice-ink);
+    margin-left: 3px;
+    letter-spacing: 0.04em;
+  }
+
+  .stp {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font: 600 13px 'JetBrains Mono', monospace;
+  }
+  .stp button {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 1.5px solid var(--ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: 600 14px Figtree;
+    background: var(--paper);
+  }
+  .stp button:active {
+    background: var(--marigold-soft);
+  }
+  .tp {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 30px;
+    height: 26px;
+    border: 1.5px solid var(--ink);
+    border-radius: 999px;
+    padding: 0 8px;
+    font-size: 12px;
+    background: var(--paper);
+    transition: background 0.15s, color 0.15s;
+  }
+  .tp.on {
+    background: var(--ink);
+    color: var(--cream);
+  }
+  .amber {
+    border: 2px dashed var(--terracotta);
+  }
+  .red {
+    border: 2px solid var(--terracotta);
+  }
+
+  .av {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--terracotta);
+    color: #fff;
+    font: 700 12px Figtree;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    flex: none;
+  }
+
+  /* chat */
+  .chathead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px 10px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+    flex: none;
+  }
+  .chat-wall {
+    background-color: var(--chat-bg);
+    background-image: radial-gradient(rgba(140, 128, 115, 0.18) 1px, transparent 1.2px);
+    background-size: 14px 14px;
+  }
+  .msg {
+    display: flex;
+    gap: 6px;
+    align-items: flex-end;
+  }
+  .bub {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 16px 16px 16px 5px;
+    padding: 8px 10px;
+    font-size: 13px;
+    line-height: 1.45;
+    max-width: 88%;
+  }
+  .bub.me {
+    margin-left: auto;
+    background: var(--marigold-soft);
+    border-color: var(--marigold-soft);
+    border-radius: 16px 16px 5px 16px;
+  }
+  .ts {
+    display: block;
+    text-align: right;
+    font: 9.5px 'JetBrains Mono', monospace;
+    color: var(--muted);
+    margin-top: 3px;
+  }
+  .day {
+    align-self: center;
+    font: 10px 'JetBrains Mono', monospace;
+    color: var(--muted);
+    background: var(--paper);
+    border-radius: 8px;
+    padding: 2px 8px;
+  }
+  .slow {
+    font: 600 9.5px 'JetBrains Mono', monospace;
+    color: var(--voice-ink);
+    border: 1px solid var(--voice-ink);
+    border-radius: 999px;
+    padding: 0 5px;
+    transition: background 0.15s, color 0.15s;
+  }
+  .slow.on {
+    background: var(--voice-ink);
+    color: var(--paper);
+  }
+  .playbtn {
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--cream);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .clip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--voice);
+    border-radius: 999px;
+    padding: 4px 9px 4px 4px;
+  }
+  .inbar {
+    background: var(--paper);
+    border-top: 1px solid var(--line);
+    padding: 9px 12px 14px;
+    flex: none;
+  }
+  .talk {
+    background: var(--ink);
+    color: var(--cream);
+    border-radius: 999px;
+    padding: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 14px;
+    width: 100%;
+    user-select: none;
+    touch-action: none;
+  }
+  .slip {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 6px 6px 16px 16px;
+    position: relative;
+    padding: 14px 11px 10px;
+    font-size: 13px;
+    max-width: 92%;
+    margin-top: 6px;
+  }
+  .slip::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -6px;
+    height: 12px;
+    background: radial-gradient(circle at 6px 0, transparent 5px, var(--paper) 5.5px) repeat-x;
+    background-size: 12px 12px;
+  }
+  .rx {
+    display: flex;
+    justify-content: space-between;
+    font: 600 10px 'JetBrains Mono', monospace;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    border-bottom: 1.5px dashed var(--line);
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+  }
+  .medline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 0;
+  }
+  .ico {
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    background: var(--marigold-soft);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    flex: none;
+  }
+  .strip {
+    display: flex;
+    gap: 5px;
+    margin-top: 6px;
+  }
+  .strip span {
+    flex: 1;
+    text-align: center;
+    font: 9.5px 'JetBrains Mono', monospace;
+    color: var(--muted);
+  }
+  .strip i {
+    display: block;
+    height: 7px;
+    border-radius: 4px;
+    background: var(--line);
+    margin-bottom: 3px;
+    transition: background 0.4s;
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .tile {
+    border: 1.5px solid var(--ink);
+    border-radius: 14px;
+    padding: 9px 2px;
+    text-align: center;
+    font-size: 12.5px;
+    font-weight: 600;
+    background: var(--paper);
+    transition: background 0.15s, color 0.15s, opacity 0.2s;
+  }
+  .tile .e {
+    display: block;
+    font-size: 18px;
+    margin-bottom: 2px;
+  }
+  .tile.yes {
+    background: var(--leaf);
+    color: #fff;
+    border-color: var(--leaf);
+  }
+  .tile.warn {
+    background: var(--terracotta);
+    color: #fff;
+    border-color: var(--terracotta);
+  }
+  .tile.later {
+    background: var(--marigold-soft);
+  }
+  .rec {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--paper);
+    border-radius: 999px;
+    padding: 6px 6px 6px 12px;
+    border: 1.5px solid var(--line);
+  }
+  .bigmic {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: var(--voice);
+    border: 2px solid var(--voice-ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    flex: none;
+  }
+  .circ {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: 700;
+    flex: none;
+  }
+  .circ.l {
+    background: var(--paper);
+  }
+  .circ.d {
+    background: var(--ink);
+    color: var(--cream);
+  }
+  .tabbar {
+    display: flex;
+    border-top: 1px solid var(--line);
+    background: var(--paper);
+    padding: 10px 0 16px;
+    flex: none;
+  }
+  .tabbar button {
+    flex: 1;
+    text-align: center;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .tabbar button.on {
+    color: var(--ink);
+  }
+  .badge {
+    background: var(--terracotta);
+    color: #fff;
+    border-radius: 999px;
+    padding: 0 6px;
+    font-size: 10px;
+    margin-left: 2px;
+  }
+  .plist {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    text-align: left;
+    width: 100%;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ---------- motion ---------- */
+@keyframes tagIn {
+  from {
+    background: transparent;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes sheetUp {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.6) rotate(-8deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.94) rotate(-4deg);
+  }
+  100% {
+    transform: scale(1) rotate(-4deg);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ring {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  20% {
+    transform: rotate(-12deg);
+  }
+  40% {
+    transform: rotate(10deg);
+  }
+  60% {
+    transform: rotate(-6deg);
+  }
+}
+@keyframes pulseDot {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes bob {
+  50% {
+    transform: translateY(-2px);
+  }
+}
+.anim-rise {
+  animation: rise 0.35s ease-out both;
+}
+.anim-sheet {
+  animation: sheetUp 0.35s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+.anim-stamp {
+  animation: stamp 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.anim-spin {
+  animation: spin 0.9s linear infinite;
+}
+.anim-ring {
+  animation: ring 0.8s ease-in-out 2;
+}
+.anim-pulse {
+  animation: pulseDot 1.2s ease-in-out infinite;
+}
+.anim-bob {
+  animation: bob 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .anim-rise,
+  .anim-sheet,
+  .anim-stamp,
+  .anim-ring,
+  .anim-bob,
+  .tag {
+    animation: none;
+  }
+}
+
+/* mascot states: listening mouth bars breathe, thinking dots pulse */
+@keyframes mbar {
+  50% {
+    transform: scaleY(0.45);
+  }
+}
+.mascot-listening .mbar {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mbar 0.7s ease-in-out infinite;
+}
+.mascot-listening .mbar:nth-of-type(2n) {
+  animation-delay: -0.25s;
+}
+.mascot-listening .mbar:nth-of-type(3n) {
+  animation-delay: -0.45s;
+}
+.mascot-thinking .mdot {
+  animation: pulseDot 1s ease-in-out infinite;
+}
+.mascot-thinking .mdot:nth-of-type(2) {
+  animation-delay: 0.2s;
+}
+.mascot-thinking .mdot:nth-of-type(3) {
+  animation-delay: 0.4s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot-listening .mbar,
+  .mascot-thinking .mdot {
+    animation: none;
+  }
+}

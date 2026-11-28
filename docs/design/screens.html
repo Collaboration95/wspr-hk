@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sollu screens</title>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,500;1,500&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+Tamil:wght@400;500;600&family=Noto+Sans+Kannada:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+  :root { --cream:#FFF6E5; --paper:#FFFDF8; --ink:#211A16; --muted:#8C8073; --line:#EADFCC; --marigold:#F4A62A; --msoft:#FCE7BF; --terra:#E2603A; --voice:#EEDCFF; --vink:#6E4A9E; --leaf:#1F6B54; --chat:#F5ECDD; --sheet:#F2E8D6; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Figtree, 'Noto Sans Tamil', 'Noto Sans Kannada', system-ui, sans-serif; color:var(--ink); }
+  .board { background:#F7EEDD; border-radius:var(--radius,14px); padding:16px; zoom:.72; display:flex; flex-direction:column; gap:34px; }
+  .h { font:500 30px/1.1 'EB Garamond', serif; } .h i { position:relative; }
+  .sw::after { content:""; position:absolute; left:-2px; right:-4px; bottom:-5px; height:8px; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 8' preserveAspectRatio='none'%3E%3Cpath d='M1 5 C 25 1, 55 8, 99 3' stroke='%23E2603A' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center/100% 100%; }
+  .label { font:600 11px/1 'JetBrains Mono', monospace; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin-bottom:12px; }
+  .row { display:flex; flex-wrap:wrap; gap:22px; align-items:flex-start; }
+  .item { display:flex; flex-direction:column; gap:10px; width:300px; }
+  .cap { font-size:13px; line-height:1.4; } .cap b { font-size:14px; }
+  .vtag { display:inline-block; font:700 11px/1 'JetBrains Mono'; background:var(--ink); color:var(--cream); border-radius:999px; padding:4px 8px; margin-right:6px; }
+  .vtag.b { background:var(--terra); }
+  .mono { font-family:'JetBrains Mono', monospace; }
+  .mut { color:var(--muted); }
+
+  /* phone */
+  .phone { width:300px; height:630px; border:9px solid var(--ink); border-radius:48px; background:var(--cream); position:relative; overflow:hidden; display:flex; flex-direction:column; }
+  .island { position:absolute; top:8px; left:50%; transform:translateX(-50%); width:86px; height:24px; background:var(--ink); border-radius:14px; z-index:5; }
+  .status { height:40px; flex:none; display:flex; justify-content:space-between; align-items:center; padding:6px 22px 0; font:600 12px Figtree; }
+  .scr { flex:1; display:flex; flex-direction:column; padding:6px 14px 14px; gap:10px; min-height:0; position:relative; }
+  .top { display:flex; align-items:center; gap:8px; }
+  .chip { display:inline-flex; align-items:center; gap:4px; border:1.5px solid var(--ink); border-radius:999px; padding:3px 9px; font-size:11.5px; font-weight:600; background:var(--paper); }
+  .chip.dark { background:var(--ink); color:var(--cream); }
+  .chip.soft { border-color:var(--line); }
+  .card { background:var(--paper); border:1.5px solid var(--line); border-radius:18px; padding:11px 12px; }
+  .pill { border-radius:999px; padding:13px 16px; font-weight:700; font-size:14.5px; text-align:center; display:flex; align-items:center; justify-content:center; gap:8px; }
+  .pill.dark { background:var(--ink); color:var(--cream); } .pill.line { border:1.5px solid var(--ink); background:var(--paper); }
+  .spacer { flex:1; }
+  .tag { background:var(--voice); border-radius:5px; padding:0 3px; }
+  .tag small { font:600 8px 'JetBrains Mono'; text-transform:uppercase; color:var(--vink); margin-left:3px; letter-spacing:.04em; }
+  .stp { display:inline-flex; align-items:center; gap:7px; font:600 13px 'JetBrains Mono'; }
+  .stp b { width:26px; height:26px; border-radius:50%; border:1.5px solid var(--ink); display:inline-flex; align-items:center; justify-content:center; font:600 14px Figtree; background:var(--paper); }
+  .tp { display:inline-flex; align-items:center; justify-content:center; min-width:30px; height:26px; border:1.5px solid var(--ink); border-radius:999px; padding:0 8px; font-size:12px; background:var(--paper); }
+  .tp.on { background:var(--ink); color:var(--cream); }
+  .amber { border:2px dashed var(--terra); }
+  .src { font-size:11px; color:var(--muted); }
+  /* sheet */
+  .sheet { background:var(--sheet); border-radius:28px 28px 34px 34px; margin:0 -14px -14px; padding:14px 16px 18px; display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .circ { width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:16px; font-weight:700; }
+  .circ.l { background:var(--paper); } .circ.d { background:var(--ink); color:var(--cream); }
+  /* chat */
+  .chathead { display:flex; align-items:center; gap:8px; padding:4px 12px 10px; border-bottom:1px solid var(--line); background:var(--paper); }
+  .av { width:34px; height:34px; border-radius:50%; background:var(--terra); color:#fff; font:700 12px Figtree; display:flex; align-items:center; justify-content:center; position:relative; flex:none; }
+  .chat { flex:1; background:var(--chat); background-image:radial-gradient(rgba(140,128,115,.18) 1px, transparent 1.2px); background-size:14px 14px; padding:10px 10px; display:flex; flex-direction:column; gap:7px; overflow:hidden; }
+  .msg { display:flex; gap:6px; align-items:flex-end; }
+  .bub { background:var(--paper); border:1px solid var(--line); border-radius:16px 16px 16px 5px; padding:8px 10px; font-size:13px; line-height:1.45; max-width:88%; }
+  .bub.me { margin-left:auto; background:var(--msoft); border-color:var(--msoft); border-radius:16px 16px 5px 16px; }
+  .t { display:block; text-align:right; font:9.5px 'JetBrains Mono'; color:var(--muted); margin-top:3px; }
+  .day { align-self:center; font:10px 'JetBrains Mono'; color:var(--muted); background:var(--paper); border-radius:8px; padding:2px 8px; }
+  .vn { display:flex; align-items:center; gap:7px; }
+  .vn .p { width:30px; height:30px; border-radius:50%; background:var(--ink); color:var(--cream); font-size:10px; display:flex; align-items:center; justify-content:center; flex:none; padding-left:2px; }
+  .vn .meta { display:flex; justify-content:space-between; font:9.5px 'JetBrains Mono'; color:var(--muted); margin-top:1px; }
+  .slow { font:600 9.5px 'JetBrains Mono'; color:var(--vink); border:1px solid var(--vink); border-radius:999px; padding:0 5px; }
+  .clip { display:inline-flex; align-items:center; gap:6px; background:var(--voice); border-radius:999px; padding:4px 9px 4px 4px; }
+  .clip .p { width:22px; height:22px; border-radius:50%; background:var(--ink); color:#fff; font-size:8px; display:flex; align-items:center; justify-content:center; }
+  .inbar { background:var(--paper); border-top:1px solid var(--line); padding:9px 12px 14px; }
+  .talk { background:var(--ink); color:var(--cream); border-radius:999px; padding:12px; display:flex; align-items:center; justify-content:center; gap:8px; font-weight:700; font-size:14px; }
+  .slip { background:var(--paper); border:1px solid var(--line); border-radius:6px 6px 16px 16px; position:relative; padding:14px 11px 10px; font-size:13px; max-width:92%; }
+  .slip::before { content:""; position:absolute; left:0; right:0; top:-6px; height:12px; background:radial-gradient(circle at 6px 0, transparent 5px, var(--paper) 5.5px) repeat-x; background-size:12px 12px; }
+  .rx { display:flex; justify-content:space-between; font:600 10px 'JetBrains Mono'; color:var(--muted); letter-spacing:.08em; border-bottom:1.5px dashed var(--line); padding-bottom:6px; margin-bottom:6px; }
+  .medline { display:flex; align-items:center; gap:8px; padding:5px 0; }
+  .ico { width:30px; height:30px; border-radius:10px; background:var(--msoft); display:flex; align-items:center; justify-content:center; font-size:15px; flex:none; }
+  .strip { display:flex; gap:5px; margin-top:6px; }
+  .strip span { flex:1; text-align:center; font:9.5px 'JetBrains Mono'; color:var(--muted); }
+  .strip i { display:block; height:7px; border-radius:4px; background:var(--line); margin-bottom:3px; }
+  .strip i.f { background:var(--leaf); } .strip i.h { background:linear-gradient(90deg,var(--leaf) 50%,var(--line) 50%); }
+  .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:8px; }
+  .tile { border:1.5px solid var(--ink); border-radius:14px; padding:9px 2px; text-align:center; font-size:12.5px; font-weight:600; background:var(--paper); }
+  .tile .e { display:block; font-size:18px; margin-bottom:2px; }
+  .tile.yes { background:var(--leaf); color:#fff; border-color:var(--leaf); }
+  .qr { display:flex; gap:6px; flex-wrap:wrap; margin-top:2px; }
+  .qr span { background:var(--paper); border:1.5px solid var(--ink); border-radius:999px; padding:5px 11px; font-size:12.5px; font-weight:600; }
+  .rec { display:flex; align-items:center; gap:8px; background:var(--paper); border-radius:999px; padding:6px 6px 6px 12px; border:1.5px solid var(--line); }
+  .bigmic { width:46px; height:46px; border-radius:50%; background:var(--voice); border:2px solid var(--vink); display:flex; align-items:center; justify-content:center; font-size:18px; }
+  .seg { display:flex; background:var(--sheet); border-radius:999px; padding:3px; }
+  .seg span { flex:1; text-align:center; padding:6px; border-radius:999px; font-size:12.5px; font-weight:600; color:var(--muted); }
+  .seg span.on { background:var(--paper); color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .tabbar { display:flex; border-top:1px solid var(--line); background:var(--paper); padding:10px 0 16px; }
+  .tabbar span { flex:1; text-align:center; font-size:12.5px; font-weight:600; color:var(--muted); }
+  .tabbar span.on { color:var(--ink); }
+  .badge { background:var(--terra); color:#fff; border-radius:999px; padding:0 6px; font-size:10px; margin-left:2px; }
+  .plist { display:flex; align-items:center; gap:10px; padding:10px 12px; }
+  .sec { font:600 10.5px/1 'JetBrains Mono'; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin-top:2px; }
+  .chathead { padding:4px 12px 10px; }
+</style>
+</head>
+<body>
+<div class="board">
+  <div>
+    <div class="label">Sollu · hi-fi v2 · pick A or B where shown</div>
+    
+  </div>
+
+  <!-- ================= DOCTOR ================= -->
+  <div>
+    <div class="label">Doctor · Sollu app</div>
+    <div class="row">
+
+      <!-- D1 -->
+      <div class="item">
+        <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+          <div class="scr" style="padding-bottom:0">
+            <div class="top"><div data-m="idle" data-s="28"></div><span class="spacer"></span><span class="chip">🌐 Auto</span><span class="av" style="width:30px;height:30px;background:var(--ink)">PR</span></div>
+            <div><div style="font:700 28px/1.1 Figtree">Today</div><div class="mut" style="font-size:12.5px;margin-top:2px">Fri 28 Nov · 12 patients</div></div>
+            <div class="card plist" style="border:1.5px solid var(--ink)"><span class="av" style="background:var(--leaf)">L</span><div style="flex:1"><b>Lakshmi, 68</b><div class="mut" style="font-size:12px">Diabetes · BP · தமிழ்</div></div><span class="mono" style="font-size:12px">10:40</span></div>
+            <div class="card plist"><span class="av" style="background:var(--marigold)">M</span><div style="flex:1"><b>Manjunath, 54</b><div class="mut" style="font-size:12px">BP · ಕನ್ನಡ</div></div><span class="mono mut" style="font-size:12px">10:50</span></div>
+            <div class="card plist"><span class="av" style="background:var(--vink)">F</span><div style="flex:1"><b>Fathima, 41</b><div class="mut" style="font-size:12px">Thyroid · தமிழ்</div></div><span class="mono mut" style="font-size:12px">11:05</span></div>
+            <div class="spacer"></div>
+            <div class="pill dark">● Start visit · Lakshmi</div>
+          </div>
+          <div class="tabbar"><span class="on">● Today</span><span>Follow-ups</span></div>
+        </div>
+        <div class="cap"><b>D1 · Today</b><br>A real list screen: large title, patient rows, a tab bar.</div>
+      </div>
+
+      <!-- D2 A -->
+      <div class="item">
+        <div class="phone"><div class="island"></div><div class="status" style="background:var(--paper)"><span>9:41</span><span>●●● ▮</span></div>
+          <div class="chathead"><span>‹</span><span class="av" style="background:var(--leaf)">L</span><div><b style="font-size:14px">Lakshmi, 68</b><div class="mut" style="font-size:11px">Diabetes · BP · தமிழ்</div></div><span class="spacer"></span><span class="mono" style="font-size:12px;color:var(--terra)">● 0:42</span></div>
+          <div class="scr">
+            <div style="font-size:14.5px;line-height:1.95">சரி அம்மா, இந்த <span class="tag">BP tablet Amlodipine 5<small>drug</small></span> <span class="tag">காலையில ஒன்னு<small>morning</small></span>… <span class="tag">Metformin 500<small>drug</small></span> <span class="tag">night-ல சாப்பாட்டுக்கு அப்புறம்<small>night · after</small></span>, <s class="mut">ரெண்டு வாரம்</s> <span class="tag">இல்ல, ஒரு மாசம்<small>fix</small></span>. Sugar test<span style="opacity:.45"> next week…</span></div>
+            <div class="spacer"></div>
+            <div class="sheet">
+              <div style="display:flex;width:100%;align-items:center"><span class="circ l">✕</span><span class="spacer"></span><span class="circ d">✓</span></div>
+              <div data-m="listening" data-s="54"></div>
+              <span class="lw" data-n="26" data-s="4"></span>
+              <div style="font-size:13px;font-weight:600">Listening</div>
+              <div style="display:flex;width:100%;align-items:center;font-size:12px" class="mut"><span style="font-size:16px">🌐</span>&nbsp;தமிழ் + English</div>
+            </div>
+          </div></div>
+        <div class="cap"><span class="vtag">A</span><b>D2 · Listening: Flow sheet</b><br>Patient header + red timer say who and how long. The transcript is tagged as it lands.</div>
+      </div>
+
+      <!-- D2 B -->
+      <div class="item">
+        <div class="phone"><div class="island"></div><div class="status" style="background:var(--paper)"><span>9:41</span><span>●●● ▮</span></div>
+          <div class="chathead"><span>‹</span><span class="av" style="background:var(--leaf)">L</span><div><b style="font-size:14px">Lakshmi, 68</b><div class="mut" style="font-size:11px">Diabetes · BP · தமிழ்</div></div><span class="spacer"></span><span class="chip" style="background:var(--voice);border-color:var(--voice);font-size:10.5px">தமிழ் + EN</span></div>
+          <div class="scr">
+            <div style="display:flex;flex-direction:column;align-items:center;margin-top:8px"><div data-m="listening" data-s="110"></div><span class="lw" data-n="30" data-s="9" style="margin-top:6px"></span></div>
+            <div style="text-align:center;font-size:14px;line-height:1.6;color:var(--muted)">…Metformin 500 <span style="color:var(--ink)">night-ல சாப்பாட்டுக்கு அப்புறம்</span>, இல்ல, ஒரு மாசம்…</div>
+            <div class="card" style="padding:8px 10px;display:flex;gap:8px;align-items:center"><span class="ico">☀</span><b>Amlodipine 5</b><span class="spacer"></span><span style="color:var(--leaf)">✓</span></div>
+            <div class="card" style="padding:8px 10px;display:flex;gap:8px;align-items:center;background:var(--voice);border-color:var(--voice)"><span class="ico" style="background:var(--paper)">☾</span><b>Metformin 500</b><span class="mut" style="font-size:11px">after food</span></div>
+            <div class="spacer"></div>
+            <div class="pill dark" style="justify-content:space-between;padding:8px 8px 8px 16px"><span class="mono" style="font-size:13px;color:#F08A6A">● 0:42</span><span class="lw" data-n="14" data-s="2"></span><span style="background:var(--cream);color:var(--ink);border-radius:999px;padding:7px 14px;font-size:13px">Done</span></div>
+          </div></div>
+        <div class="cap"><span class="vtag b">B</span><b>D2 · Listening: mascot stage</b><br>Big Sollu listens; medicines pop in as they're heard.</div>
+      </div>
+
+      <!-- D3 A -->
+      <div class="item">
+        <div class="phone"><div class="island"></div><div class="status" style="background:var(--paper)"><span>9:41</span><span>●●● ▮</span></div>
+          <div class="chathead"><span>‹</span><span class="av" style="background:var(--leaf)">L</span><div><b style="font-size:14px">Lakshmi, 68</b><div class="mut" style="font-size:11px">Visit · 10:40 · 0:42</div></div><span class="spacer"></span><span class="clip" style="padding:3px 9px 3px 3px"><span class="p">▶</span><span style="font-size:11px;font-weight:600;color:var(--vink)">Visit</span></span></div>
+          <div class="scr" style="gap:8px">
+            <div class="sec">Medicines</div>
+            <div class="card" style="padding:9px 10px">
+              <div style="display:flex;justify-content:space-between"><b>Amlodipine <span class="mono" style="font-weight:400">5 mg</span></b><span style="color:var(--vink);font-size:12px">▶</span></div>
+              <div style="display:flex;gap:5px;align-items:center;margin-top:7px;flex-wrap:wrap"><span class="stp"><b>−</b>1<b>+</b></span><span class="tp on">☀</span><span class="tp">◐</span><span class="tp">☾</span><span class="tp">30d</span></div>
+            </div>
+            <div class="card" style="padding:9px 10px">
+              <div style="display:flex;justify-content:space-between"><b>Metformin <span class="mono" style="font-weight:400">500 mg</span></b><span style="color:var(--vink);font-size:12px">▶</span></div>
+              <div style="display:flex;gap:5px;align-items:center;margin-top:7px;flex-wrap:wrap"><span class="stp"><b>−</b>1<b>+</b></span><span class="tp">☀</span><span class="tp">◐</span><span class="tp on">☾</span><span class="tp on">after</span></div>
+              <div class="src" style="margin-top:6px"><span class="tag" style="color:var(--ink)">Metformin 500 night-ல சாப்பாட்டுக்கு அப்புறம்</span></div>
+            </div>
+            <div class="card amber" style="padding:9px 10px">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><b style="color:var(--terra)">Glimi…?</b><span class="chip dark">Glimepiride 1</span><span class="chip">Gliclazide 40</span></div>
+            </div>
+            <div class="sec">Tests &amp; review</div>
+            <div class="card" style="padding:9px 10px;font-size:12.5px;display:flex;align-items:center;gap:8px">🧪 Sugar test<span class="spacer"></span><span class="stp"><b>−</b>1 wk<b>+</b></span></div>
+            <div class="spacer"></div>
+            <div style="display:flex;gap:8px"><div class="pill line" style="flex:1;padding:12px 8px">● Fix</div><div class="pill dark" style="flex:2.2">Send →</div></div>
+          </div></div>
+        <div class="cap"><span class="vtag">A</span><b>D3 · Review: all cards open</b><br>No headline: the header says whose visit it is. ▶ Visit replays the recording.</div>
+      </div>
+
+      <!-- D3 B -->
+      <div class="item">
+        <div class="phone"><div class="island"></div><div class="status" style="background:var(--paper)"><span>9:41</span><span>●●● ▮</span></div>
+          <div class="chathead"><span>‹</span><span class="av" style="background:var(--leaf)">L</span><div><b style="font-size:14px">Lakshmi, 68</b><div class="mut" style="font-size:11px">Visit · 10:40 · 0:42</div></div><span class="spacer"></span><span class="clip" style="padding:3px 9px 3px 3px"><span class="p">▶</span><span style="font-size:11px;font-weight:600;color:var(--vink)">Visit</span></span></div>
+          <div class="scr" style="gap:8px">
+            <div class="sec">Medicines · 3</div>
+            <div class="card" style="padding:0;overflow:hidden">
+              <div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)"><span class="ico">☀</span><div><b>Amlodipine 5</b><div class="mut mono" style="font-size:11px">1 · morning · 30d</div></div><span class="spacer"></span><span style="color:var(--leaf);font-size:18px">✓</span></div>
+              <div style="padding:10px 12px;border-bottom:1px solid var(--line);background:#FFF9EE">
+                <div style="display:flex;align-items:center;gap:8px"><span class="ico">☾</span><b>Metformin 500</b><span class="spacer"></span><span style="color:var(--vink);font-size:12px">▶</span></div>
+                <div style="display:flex;gap:5px;align-items:center;margin-top:8px;flex-wrap:wrap"><span class="stp"><b>−</b>1<b>+</b></span><span class="tp">☀</span><span class="tp">◐</span><span class="tp on">☾</span><span class="tp on">after</span><span class="tp">30d</span></div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;padding:10px 12px"><span class="ico" style="background:#FBD9CC">?</span><b>Glimi…</b><span class="spacer"></span><span class="chip dark" style="font-size:10.5px">Glimepiride 1</span><span class="chip" style="font-size:10.5px">Gliclazide</span></div>
+            </div>
+            <div class="sec">Tests &amp; review</div>
+            <div class="card" style="padding:10px 12px;display:flex;align-items:center;gap:8px"><span class="ico">🧪</span><b>Sugar test</b><span class="spacer"></span><span class="mono mut" style="font-size:12px">1 wk</span></div>
+            <div class="spacer"></div>
+            <div style="display:flex;gap:8px"><div class="pill line" style="flex:1;padding:12px 8px">● Fix</div><div class="pill dark" style="flex:2.2">Send →</div></div>
+          </div></div>
+        <div class="cap"><span class="vtag b">B</span><b>D3 · Review: compact list</b><br>One row per item, tap to open its controls. Scales to 6+ medicines.</div>
+      </div>
+
+      <!-- D4 -->
+      <div class="item">
+        <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+          <div class="scr" style="padding-bottom:0">
+            <div class="top"><div data-m="idle" data-s="28"></div><span class="spacer"></span><span class="av" style="width:30px;height:30px;background:var(--ink)">PR</span></div>
+            <div><div style="font:700 28px/1.1 Figtree">Follow-ups</div><div class="mut" style="font-size:12.5px;margin-top:2px">1 needs you</div></div>
+            <div class="card" style="background:#FBE3D9;border-color:#F3C3B0">
+              <div style="display:flex;align-items:center;gap:8px"><span class="av" style="background:var(--leaf);width:28px;height:28px">L</span><b>Lakshmi</b><span class="spacer"></span><span class="mono mut" style="font-size:11px">9:01 PM</span></div>
+              <div style="font-size:14px;margin:6px 0">"கொஞ்சம் தல சுத்துது" <span class="mut" style="font-size:12px">dizzy</span></div>
+              <span class="clip"><span class="p">▶</span><span class="wf" data-n="14" data-p="0" data-s="21" style="width:90px"></span><span class="mono" style="font-size:10px;color:var(--vink)">0:04</span></span>
+              <div style="display:flex;gap:6px;margin-top:8px"><span class="chip dark">📞 Call back</span><span class="chip">Seen</span></div>
+            </div>
+            <div class="spacer"></div>
+          </div>
+          <div class="tabbar"><span>Today</span><span class="on">● Follow-ups <b class="badge">1</b></span></div>
+        </div>
+        <div class="cap"><b>D4 · Follow-ups</b><br>The second tab: only flags, in her words and her voice.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= PATIENT ================= -->
+  <div>
+    <div class="label">Patient · messaging thread</div>
+    <div class="row">
+
+      <!-- P1 A -->
+      <div class="item">
+        <div class="phone"><div class="island"></div><div class="status" style="background:var(--paper)"><span>10:42</span><span>●●● ▮</span></div>
+          <div class="chathead"><span>‹</span><span class="av">PR</span><div><b style="font-size:14px">Dr. Priya Raman</b><div class="mut" style="font-size:11px;display:flex;align-items:center;gap:4px">via <span data-m="idle" data-s="16"></span> Sollu</div></div></div>
+          <div class="chat">
+            <span class="day">Today</span>
+            <div class="bub" style="width:88%"><div class="vn"><span class="p">▶</span><div style="flex:1"><span class="wf" data-n="30" data-p="0" data-s="7"></span><div class="meta"><span>0:42</span><span class="slow">0.75×</span></div></div></div><div style="font-size:11.5px;color:var(--muted);margin-top:4px">"சரி அம்மா, இந்த BP tablet Amlodipine 5 காலையில ஒன்னு…"</div><span class="t">10:42</span></div>
+            <div class="slip">
+              <div class="rx"><span>℞ மருந்து</span><span>30 நாள்</span></div>
+              <div class="medline"><span class="ico">☀</span><div style="flex:1"><b>Amlodipine 5</b><div class="mut" style="font-size:12px">காலை · 1 tablet</div></div><span class="clip" style="padding:3px"><span class="p">▶</span></span></div>
+              <div class="medline"><span class="ico">☾</span><div style="flex:1"><b>Metformin 500</b><div class="mut" style="font-size:12px">Night · சாப்பாட்டுக்கு அப்புறம்</div></div><span class="clip" style="padding:3px"><span class="p">▶</span></span></div>
+              <div class="medline"><span class="ico">🧪</span><div style="flex:1"><b>Sugar test</b><div class="mut" style="font-size:12px">next week</div></div></div>
+              <span class="t">10:42</span>
+            </div>
+            <div class="msg"><div data-m="idle" data-s="26"></div><div class="bub">Tablet நேரத்துல நான் ஞாபகப்படுத்துறேன் 🙂<span class="t">10:42</span></div></div>
+          </div>
+          <div class="inbar"><div class="talk">🎙 Hold to ask · கேளுங்க</div></div>
+        </div>
+        <div class="cap"><span class="vtag">A</span><b>P1 · Plan as a prescription slip</b><br>Perforated top, ℞ label: it feels like the paper slip, but legible.</div>
+      </div>
+
+      <!-- P1 B -->
+      <div class="item">
+        <div class="phone"><div class="island"></div><div class="status" style="background:var(--paper)"><span>10:42</span><span>●●● ▮</span></div>
+          <div class="chathead"><span>‹</span><span class="av">PR</span><div><b style="font-size:14px">Dr. Priya Raman</b><div class="mut" style="font-size:11px;display:flex;align-items:center;gap:4px">via <span data-m="idle" data-s="16"></span> Sollu</div></div></div>
+          <div class="chat">
+            <span class="day">Today</span>
+            <div class="bub" style="width:88%"><div class="vn"><span class="p">▶</span><div style="flex:1"><span class="wf" data-n="30" data-p="0" data-s="7"></span><div class="meta"><span>0:42</span><span class="slow">0.75×</span></div></div></div><span class="t">10:42</span></div>
+            <div class="bub"><span style="font-size:18px">☀</span> <b>காலை</b> · Amlodipine 5 · 1<div style="margin-top:5px"><span class="clip"><span class="p">▶</span><span class="wf" data-n="12" data-p="0" data-s="3" style="width:70px"></span></span></div><span class="t">10:42</span></div>
+            <div class="bub"><span style="font-size:18px">☾</span> <b>Night</b> · Metformin 500 · 1<br><span style="font-size:12.5px">சாப்பாட்டுக்கு அப்புறம்</span><div style="margin-top:5px"><span class="clip"><span class="p">▶</span><span class="wf" data-n="12" data-p="0" data-s="5" style="width:70px"></span></span></div><span class="t">10:42</span></div>
+            <div class="msg"><div data-m="idle" data-s="26"></div><div class="bub">Tablet நேரத்துல நான் ஞாபகப்படுத்துறேன் 🙂<span class="t">10:42</span></div></div>
+          </div>
+          <div class="inbar"><div class="talk">🎙 Hold to ask · கேளுங்க</div></div>
+        </div>
+        <div class="cap"><span class="vtag b">B</span><b>P1 · One bubble per tablet</b><br>Pure chat, no card. Each tablet has its own doctor clip. Simpler, more WhatsApp.</div>
+      </div>
+
+      <!-- P2 -->
+      <div class="item">
+        <div class="phone"><div class="island"></div><div class="status" style="background:var(--paper)"><span>8:40</span><span>●●● ▮</span></div>
+          <div class="chathead"><span>‹</span><span class="av">PR</span><div><b style="font-size:14px">Dr. Priya Raman</b><div class="mut" style="font-size:11px">via Sollu</div></div></div>
+          <div class="chat">
+            <div class="bub me" style="width:80%"><div class="vn"><span class="p">▶</span><div style="flex:1"><span class="wf" data-n="20" data-p="1" data-s="13"></span><div class="meta"><span>0:03</span><span>8:40 PM</span></div></div></div><div style="font-size:12.5px;margin-top:4px">"Night tablet சாப்பாட்டுக்கு முன்னாடியா, பின்னாடியா?"</div></div>
+            <div class="msg"><div data-m="happy" data-s="26"></div><div class="bub"><b>☾ Metformin · சாப்பாட்டுக்கு அப்புறம்</b><div style="margin:6px 0"><span class="clip"><span class="p">▶</span><span class="wf" data-n="16" data-p="0.4" data-s="3" style="width:96px"></span><span class="mono" style="font-size:10px;color:var(--vink)">0:04</span></span></div><span class="mut" style="font-size:11.5px">Dr. Priya: "Metformin 500 night-ல சாப்பாட்டுக்கு அப்புறம்"</span><span class="t">8:40 PM</span></div></div>
+          </div>
+          <div class="inbar">
+            <div class="rec"><span>🗑</span><span class="mono" style="font-size:12px;color:var(--terra)">● 0:03</span><span class="lw" data-n="11" data-s="6"></span><span class="mut" style="font-size:11px;white-space:nowrap">‹ cancel</span><span class="spacer"></span><span class="bigmic">🎙</span></div>
+          </div>
+        </div>
+        <div class="cap"><b>P2 · Ask</b><br>WhatsApp's hold-to-record gesture. The answer is the doctor's own 4-second clip, never a robot voice.</div>
+      </div>
+
+      <!-- P3 A -->
+      <div class="item">
+        <div class="phone"><div class="island"></div><div class="status" style="background:var(--paper)"><span>9:00</span><span>●●● ▮</span></div>
+          <div class="chathead"><span>‹</span><span class="av">PR</span><div><b style="font-size:14px">Dr. Priya Raman</b><div class="mut" style="font-size:11px">via Sollu</div></div></div>
+          <div class="chat">
+            <span class="day">9:00 PM</span>
+            <div class="msg"><div data-m="idle" data-s="26"></div><div class="bub" style="width:100%">
+              <b>☾ Night tablet நேரம்</b><br><span style="font-size:12.5px">Metformin 500 · சாப்பாட்டுக்கு அப்புறம்</span>
+              <div style="margin:7px 0"><span class="clip"><span class="p">▶</span><span class="wf" data-n="16" data-p="0.3" data-s="3" style="width:96px"></span><span class="slow">0.75×</span></span></div>
+              <b style="font-size:17px">சாப்டீங்களா?</b>
+              <div class="tiles"><div class="tile yes"><span class="e">✓</span>சாப்டேன்</div><div class="tile"><span class="e">⏰</span>அப்புறம்</div><div class="tile"><span class="e">⚠</span>சரியில்ல</div></div>
+              <span class="t">9:00 PM</span></div></div>
+          </div>
+          <div class="inbar"><div class="talk">🎙 Or just say it · சொல்லுங்க</div></div>
+        </div>
+        <div class="cap"><span class="vtag">A</span><b>P3 · Check-in: big tiles</b><br>Three thumb-sized answers inside the message. Best for elderly users.</div>
+      </div>
+
+      <!-- P3 B -->
+      <div class="item">
+        <div class="phone"><div class="island"></div><div class="status" style="background:var(--paper)"><span>9:00</span><span>●●● ▮</span></div>
+          <div class="chathead"><span>‹</span><span class="av">PR</span><div><b style="font-size:14px">Dr. Priya Raman</b><div class="mut" style="font-size:11px">via Sollu</div></div></div>
+          <div class="chat">
+            <span class="day">9:00 PM</span>
+            <div class="msg"><div data-m="idle" data-s="26"></div><div class="bub">
+              <b>☾ Night tablet நேரம்</b><br><span style="font-size:12.5px">Metformin 500 · சாப்பாட்டுக்கு அப்புறம்</span>
+              <div style="margin:7px 0"><span class="clip"><span class="p">▶</span><span class="wf" data-n="16" data-p="0.3" data-s="3" style="width:96px"></span></span></div>
+              <b style="font-size:17px">சாப்டீங்களா?</b><span class="t">9:00 PM</span></div></div>
+            <div class="spacer"></div>
+            <div class="qr" style="justify-content:flex-end"><span>✓ சாப்டேன்</span><span>⏰ அப்புறம்</span><span>⚠ சரியில்ல</span></div>
+          </div>
+          <div class="inbar" style="display:flex;flex-direction:column;align-items:center;gap:6px"><div class="bigmic" style="width:64px;height:64px;font-size:24px">🎙</div><span class="mut" style="font-size:11.5px">hold &amp; answer</span></div>
+        </div>
+        <div class="cap"><span class="vtag b">B</span><b>P3 · Check-in: voice-first</b><br>Quick-reply pills above a big mic. Voice is clearly the main path.</div>
+      </div>
+
+      <!-- P4 -->
+      <div class="item">
+        <div class="phone"><div class="island"></div><div class="status" style="background:var(--paper)"><span>9:01</span><span>●●● ▮</span></div>
+          <div class="chathead"><span>‹</span><span class="av">PR</span><div><b style="font-size:14px">Dr. Priya Raman</b><div class="mut" style="font-size:11px">via Sollu</div></div></div>
+          <div class="chat">
+            <div class="bub me" style="width:82%"><div class="vn"><span class="p">▶</span><div style="flex:1"><span class="wf" data-n="20" data-p="1" data-s="21"></span><div class="meta"><span>0:04</span><span>9:01 PM</span></div></div></div><div style="font-size:12.5px;margin-top:4px">"சாப்டேன், ஆனா கொஞ்சம் தல சுத்துது"</div></div>
+            <div class="msg"><div data-m="idle" data-s="26"></div><div class="bub">
+              <span style="color:var(--leaf);font-weight:700">✓ Metformin சாப்டாச்சு</span><br>
+              தல சுத்துது: <b>Dr. Priya-க்கு சொல்லிட்டோம்.</b><br><span style="font-size:12.5px">அதிகமானா உடனே call பண்ணுங்க.</span>
+              <div style="display:flex;gap:6px;margin-top:8px"><span class="chip dark">📞 Clinic</span><span class="chip" style="border-color:var(--terra);color:var(--terra)">🚑 108</span></div>
+              <span class="t">9:01 PM</span></div></div>
+            <div class="msg"><div data-m="happy" data-s="26"></div><div class="bub">நன்றி அம்மா 🙏<div class="strip" style="width:170px"><span><i class="h"></i>Today</span><span><i></i>Fri</span><span><i></i>Sat</span></div><span class="t">9:01 PM</span></div></div>
+          </div>
+          <div class="inbar"><div class="talk">🎙 Hold to ask · கேளுங்க</div></div>
+        </div>
+        <div class="cap"><b>P4 · Logged + flagged</b><br>Taken is logged; dizziness goes to D4 on the doctor's phone.</div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+const C={ink:'#211A16',mar:'#F4A62A',soft:'#FCE7BF',terra:'#E2603A',vink:'#6E4A9E'};
+let uid=0;
+function mascot(st){ const id='c'+(uid++);
+  const body=`<defs><clipPath id="${id}"><rect x="0" y="0" width="60" height="120"/></clipPath></defs>
+  <path d="M30 78 L20 100 L50 80 Z" fill="${C.mar}" stroke="${C.ink}" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="8" y="16" width="104" height="66" rx="33" fill="${C.soft}" stroke="${C.ink}" stroke-width="3"/>
+  <rect x="9.5" y="17.5" width="101" height="63" rx="31.5" fill="${C.mar}" clip-path="url(#${id})"/>
+  <path d="M60 17.5 V80.5" stroke="${C.ink}" stroke-width="2" opacity=".35"/>
+  <path d="M24 34 Q 30 26 40 25" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none" opacity=".6"/>`;
+  const ch=`<circle cx="36" cy="58" r="5" fill="${C.terra}" opacity=".35"/><circle cx="84" cy="58" r="5" fill="${C.terra}" opacity=".35"/>`;
+  let f='';
+  if(st==='idle') f=`<circle cx="47" cy="45" r="4.5" fill="${C.ink}"/><circle cx="73" cy="45" r="4.5" fill="${C.ink}"/><path d="M52 57 Q60 64 68 57" stroke="${C.ink}" stroke-width="3" fill="none" stroke-linecap="round"/>`+ch;
+  if(st==='listening') f=`<circle cx="47" cy="42" r="4.5" fill="${C.ink}"/><circle cx="73" cy="42" r="4.5" fill="${C.ink}"/>`+[6,12,18,11,7].map((h,i)=>`<rect x="${49+i*5}" y="${59-h/2}" width="3" height="${h}" rx="1.5" fill="${C.ink}"/>`).join('')+`<path d="M116 38 q6 11 0 22" stroke="${C.vink}" stroke-width="3" fill="none" stroke-linecap="round"/>`+ch;
+  if(st==='happy') f=`<path d="M42 47 Q47 39 52 47" stroke="${C.ink}" stroke-width="3.2" fill="none" stroke-linecap="round"/><path d="M68 47 Q73 39 78 47" stroke="${C.ink}" stroke-width="3.2" fill="none" stroke-linecap="round"/><path d="M49 55 Q60 69 71 55 Z" fill="${C.ink}"/>`+ch;
+  return `<svg viewBox="0 -2 124 106" width="100%" overflow="visible">${body}${f}</svg>`;}
+document.querySelectorAll('[data-m]').forEach(el=>{const s=+el.dataset.s||30; el.style.width=s+'px'; el.style.flex='none'; el.style.display='inline-block'; el.innerHTML=mascot(el.dataset.m);});
+function rng(seed){let s=seed*9301+49297;return()=>((s=(s*9301+49297)%233280)/233280);}
+function hs(n,seed){const r=rng(seed),o=[];for(let i=0;i<n;i++){const e=Math.sin(Math.PI*(i+.5)/n)*.55+.45;o.push(Math.max(.16,Math.min(1,e*(.35+r()*.75))));}return o;}
+document.querySelectorAll('.wf').forEach(el=>{const n=+el.dataset.n||24,p=+el.dataset.p||0,s=+el.dataset.s||1,H=22,bw=2.4,g=1.8,W=n*(bw+g),h=hs(n,s),cut=Math.round(n*p);
+  let v=`<svg width="100%" height="${H}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block">`;
+  h.forEach((x,i)=>{const b=x*(H-6);v+=`<rect x="${i*(bw+g)}" y="${(H-b)/2}" width="${bw}" height="${b}" rx="1.2" fill="${i<cut?'#211A16':'#C9BBA6'}"/>`;});
+  const dx=Math.max(3,Math.min(W-3,cut*(bw+g)));v+=`<circle cx="${dx}" cy="${H/2}" r="3.4" fill="#6E4A9E"/></svg>`;el.style.display='block';el.innerHTML=v;});
+document.querySelectorAll('.lw').forEach(el=>{const n=+el.dataset.n||20,s=+el.dataset.s||1,H=24,bw=3,g=2.4,W=n*(bw+g),h=hs(n,s);
+  let v=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block">`;h.forEach((x,i)=>{const b=Math.max(3,x*H);v+=`<rect x="${i*(bw+g)}" y="${(H-b)/2}" width="${bw}" height="${b}" rx="1.5" fill="#6E4A9E" opacity="${.45+x*.55}"/>`;});el.innerHTML=v+'</svg>';});
+</script>
+</body>
+</html>

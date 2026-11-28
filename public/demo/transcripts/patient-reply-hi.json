@@ -1,0 +1,62 @@
+{
+  "text": "Tablet रात को ले ली पर थोड़ा चक्कर आ रहा है।",
+  "words": [
+    {
+      "text": "Tablet",
+      "start": 0.06,
+      "end": 0.38
+    },
+    {
+      "text": "रात",
+      "start": 0.44,
+      "end": 0.62
+    },
+    {
+      "text": "को",
+      "start": 0.7,
+      "end": 0.78
+    },
+    {
+      "text": "ले",
+      "start": 0.82,
+      "end": 0.92
+    },
+    {
+      "text": "ली",
+      "start": 0.96,
+      "end": 1.06
+    },
+    {
+      "text": "पर",
+      "start": 1.48,
+      "end": 1.6
+    },
+    {
+      "text": "थोड़ा",
+      "start": 1.64,
+      "end": 1.86
+    },
+    {
+      "text": "चक्कर",
+      "start": 1.92,
+      "end": 2.22
+    },
+    {
+      "text": "आ",
+      "start": 2.28,
+      "end": 2.32
+    },
+    {
+      "text": "रहा",
+      "start": 2.38,
+      "end": 2.48
+    },
+    {
+      "text": "है।",
+      "start": 2.5,
+      "end": 2.54
+    }
+  ],
+  "language": "hin",
+  "provider": "elevenlabs-cached"
+}

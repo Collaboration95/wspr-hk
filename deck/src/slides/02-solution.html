@@ -1,0 +1,29 @@
+<section class="slide" id="s2">
+  <h2 data-enter>The doctor talks once. <span class="sw lt">Sollu writes the plan.</span></h2>
+  <div class="flow">
+    <div class="step">
+      <div class="phone app wiggle" style="--r:-3deg;--t:.1"><img src="../assets/shots/listening.png" alt="Doctor's phone: live Tamil and English transcript with medicine tags"></div>
+      <div class="txt" data-enter style="--t:.3"><b>1 · Record and talk</b><span>The doctor presses record once and talks to the patient normally. Sollu writes it down as spoken: Tamil script and English, no translation.</span></div>
+    </div>
+    <div class="step">
+      <div class="phone app wiggle" style="--r:2deg;--t:.25"><img src="../assets/shots/review.png" alt="Doctor's phone: tap-to-fix medicine cards with dose steppers and timing pills"></div>
+      <div class="txt" data-enter style="--t:.45"><b>2 · Tap to fix, then send</b><span>Each medicine becomes a card: dose stepper, ☀ ◐ ☾ timing pills, food rule. No keyboard. An unsure name shows an amber “which one?” card.</span></div>
+    </div>
+    <div class="step">
+      <div class="phone app wiggle" style="--r:-2deg;--t:.4"><img src="../assets/shots/chat.png" alt="Patient's phone: the doctor's voice note and a prescription slip in a chat"></div>
+      <div class="txt" data-enter style="--t:.6"><b>3 · The patient gets a chat</b><span>The doctor’s own voice note, plus a prescription slip she can read, with a play button on every tablet.</span></div>
+    </div>
+  </div>
+  <aside class="notes"><b>Say</b>Sollu is a voice prescription assistant. The doctor presses record once and talks to the patient as usual. Sollu transcribes the mix as spoken, Tamil in Tamil script and English in English, and fills a plan the doctor fixes by tapping: dose steppers, morning, afternoon and night pills. If it isn’t sure of a drug name, it asks “which one?”. The doctor taps Send, and the patient gets a chat thread: the doctor’s own voice note and a prescription slip.<b>Do</b>If demoing live: Start visit → speak the plan → review → Send.</aside>
+</section>
+
+<style>
+#s2{--field:var(--f2);color:var(--on)}
+#s2 h2{font-size:88px}
+#s2 .flow{display:grid;grid-template-columns:repeat(3,1fr);gap:56px;margin-top:44px}
+#s2 .step{display:flex;flex-direction:column;align-items:center;gap:26px}
+#s2 .phone.app{--w:262px}
+#s2 .txt{display:flex;flex-direction:column;gap:10px;align-self:stretch}
+#s2 .txt b{font-size:32px;font-weight:700;line-height:1.15}
+#s2 .txt span{font-size:26px;line-height:1.36;color:var(--on-2)}
+</style>

@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sollu wireframes</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;600&family=Noto+Sans+Kannada:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+  :root { --ink:#1a1a1a; --mute:#8a8a85; --line:#c9c9c2; --fill:#efefe9; --voice:#f0d7ff; --voiceInk:#7a4fa3; --bg:#fafaf6; --me:#e6f2d9; }
+  * { box-sizing: border-box; }
+  body { margin:0; color:var(--ink); font:13px/1.4 ui-monospace, Menlo, monospace; }
+  .ta, .kn, .msg, .box, .med, .tr { font-family: ui-monospace, Menlo, 'Noto Sans Tamil', 'Noto Sans Kannada', monospace; }
+  .board { background:var(--bg); border-radius:var(--radius, 12px); padding:16px; display:flex; flex-direction:column; gap:36px; zoom:.7; }
+  h1 { font:600 20px/1.2 system-ui, sans-serif; margin:0; }
+  h2 { font:600 13px/1 ui-monospace, monospace; text-transform:uppercase; letter-spacing:.08em; margin:0 0 12px; color:var(--mute); }
+  .row { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start; }
+  .row > div { display:flex; flex-direction:column; width:min-content; }
+  .row > .arrow, .row > ul { width:auto; }
+  .cap { margin-top:8px; font-size:12px; }
+  .cap b { display:block; font-family:system-ui, sans-serif; font-size:13px; }
+  .note { color:var(--mute); }
+  .phone { width:236px; height:480px; border:2px solid var(--ink); border-radius:30px; background:#fff; padding:28px 10px 12px; position:relative; display:flex; flex-direction:column; gap:7px; overflow:hidden; }
+  .phone::before { content:""; position:absolute; top:9px; left:50%; transform:translateX(-50%); width:60px; height:12px; border-radius:8px; background:var(--ink); }
+  .phone.small { width:160px; height:320px; }
+  .bar { display:flex; align-items:center; gap:6px; border-bottom:1.5px solid var(--line); padding-bottom:6px; font-size:11px; }
+  .av { width:22px; height:22px; border-radius:50%; background:var(--fill); border:1.5px solid var(--ink); flex:none; }
+  .box { border:1.5px solid var(--line); border-radius:8px; padding:7px; background:#fff; font-size:11px; }
+  .fill { background:var(--fill); border-color:var(--fill); }
+  .voice { background:var(--voice); border-color:var(--voice); }
+  .line { height:7px; border-radius:4px; background:var(--line); }
+  .w50{width:50%}
+  .pill { border:2px solid var(--ink); border-radius:999px; padding:7px 12px; display:flex; align-items:center; gap:8px; justify-content:center; font-weight:600; font-size:12px; }
+  .pill.dark { background:var(--ink); color:#fff; }
+  .chip { display:inline-block; border:1.5px solid var(--ink); border-radius:999px; padding:1px 7px; font-size:10px; margin:1px 0; }
+  .chip.on { background:var(--ink); color:#fff; }
+  .chip.ghost { border-style:dashed; color:var(--mute); border-color:var(--mute); }
+  .tag { background:var(--voice); border-radius:4px; padding:0 3px; }
+  .tag small { font-size:8px; text-transform:uppercase; color:var(--voiceInk); margin-left:2px; font-family:ui-monospace, monospace; }
+  .step { display:inline-flex; border:1.5px solid var(--ink); border-radius:6px; overflow:hidden; font-size:10px; }
+  .step span { padding:0 5px; } .step span+span { border-left:1.5px solid var(--ink); }
+  .med { border:1.5px solid var(--line); border-radius:8px; padding:6px 7px; font-size:10.5px; display:flex; flex-direction:column; gap:4px; }
+  .med .r { display:flex; gap:5px; align-items:center; flex-wrap:wrap; }
+  .med.amber { border:2px dashed #d08a00; }
+  .num { position:absolute; width:20px; height:20px; border-radius:50%; background:#ff6c4c; color:#fff; font:700 11px/20px system-ui; text-align:center; z-index:2; }
+  .spacer { flex:1; }
+  .arrow { align-self:center; font-size:20px; color:var(--mute); }
+  .big { font:600 15px/1.25 Georgia, serif; }
+  .chat { flex:1; display:flex; flex-direction:column; gap:6px; background:var(--fill); margin:0 -10px; padding:8px 10px; }
+  .msg { max-width:88%; border-radius:10px; padding:6px 8px; font-size:10.5px; background:#fff; border:1.5px solid var(--line); }
+  .msg.me { align-self:flex-end; background:var(--me); border-color:var(--me); }
+  .msg .t { display:block; text-align:right; font-size:9px; color:var(--mute); }
+  .day { align-self:center; font-size:9px; color:var(--mute); background:#fff; border-radius:6px; padding:1px 6px; }
+  .input { display:flex; gap:6px; align-items:center; }
+  .input .fake { flex:1; border:1.5px solid var(--line); border-radius:999px; padding:5px 8px; font-size:10px; color:var(--mute); }
+  .mic { width:30px; height:30px; border-radius:50%; background:var(--ink); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; flex:none; }
+  .ann { width:440px; font-size:12px; padding-left:18px; }
+  .ann li { margin-bottom:6px; }
+  .legend { display:flex; gap:18px; flex-wrap:wrap; font-size:12px; align-items:center; }
+
+  /* ---- voice note (WhatsApp-style) ---- */
+  .vn { display:flex; align-items:center; gap:7px; min-width:170px; }
+  .vn .play { width:26px; height:26px; border-radius:50%; background:var(--ink); color:#fff; display:flex; align-items:center; justify-content:center; font-size:9px; flex:none; padding-left:2px; }
+  .vn .track { flex:1; display:flex; flex-direction:column; gap:2px; }
+  .vn .meta { display:flex; justify-content:space-between; font-size:8.5px; color:var(--mute); }
+  .vn .who { width:26px; height:26px; border-radius:50%; background:var(--fill); border:1.5px solid var(--ink); position:relative; flex:none; }
+  .vn .who::after { content:"●"; position:absolute; right:-4px; bottom:-4px; font-size:8px; color:var(--voiceInk); background:#fff; border-radius:50%; width:12px; height:12px; text-align:center; line-height:12px; }
+  .vn.sm { min-width:120px; } .vn.sm .play { width:20px; height:20px; font-size:7px; }
+  .wf { display:block; height:22px; }
+  .lw { display:inline-block; height:18px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="board">
+  <div>
+    <h1>Sollu wireframes v2 · two phones · low-fi</h1>
+    <div class="legend note" style="margin-top:6px">
+      <span><span class="tag">lavender</span> = heard by Sollu</span>
+      <span><span class="chip on">chip</span> = one tap</span>
+      <span><span class="step"><span>−</span><span>1</span><span>+</span></span> = stepper</span>
+      <span>script as spoken: <span class="ta">தமிழ்</span> · <span class="kn">ಕನ್ನಡ</span> · English</span>
+      <span>keyboard never appears</span>
+    </div>
+  </div>
+
+  <section>
+    <h2>Audio components (ElevenLabs UI, restyled)</h2>
+    <div class="row" style="align-items:center;gap:28px">
+      <div style="width:240px"><div class="msg" style="max-width:none"><div class="vn"><span class="play">▶</span><div class="track"><span class="wf" data-n="38" data-p="0.35" data-s="7"></span><div class="meta"><span>0:14</span><span>0:42</span></div></div><span class="who"></span></div></div><div class="cap"><b>Voice-note bubble</b>waveform + audio-player: played bars dark, unplayed grey, scrub dot, avatar with mic badge</div></div>
+      <div style="width:240px"><div class="msg" style="max-width:none"><div class="vn sm"><span class="play">▶</span><div class="track"><span class="wf" data-n="18" data-p="0" data-s="3"></span><div class="meta"><span>0:04</span><span>doctor's clip</span></div></div></div></div><div class="cap"><b>Clip chip</b>short doctor clip, used in answers and check-ins</div></div>
+      <div style="width:240px"><div class="pill dark" style="gap:10px"><span class="lw" data-n="22" data-s="11"></span> ■</div><div class="cap"><b>Recording</b>live-waveform + voice-button: mirrored bars from the mic level</div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>0 · The demo page: two phones side by side</h2>
+    <div class="row" style="align-items:center">
+      <div><div class="phone small"><div class="bar"><div class="av"></div>Dr. Priya</div><div class="chat"><div class="msg" style="height:30px"></div><div class="msg" style="height:50px"></div><div class="msg me" style="height:24px"></div></div><div class="input"><div class="fake">…</div><div class="mic">●</div></div></div><div class="cap"><b>Patient</b>Lakshmi's phone · messages</div></div>
+      <div><div class="phone small"><div class="line w50"></div><div class="spacer"></div><div class="pill dark">● visit</div></div><div class="cap"><b>Doctor</b>Dr. Priya's phone · Sollu app</div></div>
+      <ul class="ann">
+        <li>A normal web page with two phone frames, labelled <b>Patient</b> and <b>Doctor</b>. Header: Sollu, the language picker <span class="chip">Auto</span> <span class="chip">தமிழ் + English</span> <span class="chip">ಕನ್ನಡ + English</span>, Reset.</li>
+        <li>Same visual family on both: Flow-ish type, cream/ink, lavender for anything voice.</li>
+        <li>What the doctor sends appears in the patient's chat instantly.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>Doctor phone · Sollu app</h2>
+    <div class="row">
+      <div>
+        <div class="phone">
+          <span class="num" style="left:-8px;top:-8px">1</span>
+          <div class="bar"><b>Today</b><span class="spacer"></span><span class="chip">Auto ▾</span></div>
+          <div class="box fill"><b>Lakshmi, 68</b> · diabetes, BP · <span class="ta">தமிழ்</span><br><span class="note">last: Amlodipine 5 · Metformin 500</span></div>
+          <div class="box" style="opacity:.55"><b>Manjunath, 54</b> · BP · <span class="kn">ಕನ್ನಡ</span> · next</div>
+          <div class="spacer" style="display:flex;align-items:center;justify-content:center"><div class="big" style="text-align:center">Just talk to your patient.<br><i>Sollu takes the note.</i></div></div>
+          <div class="pill dark">● Start visit</div>
+          <div class="note" style="text-align:center;font-size:9px">patient consent line</div>
+        </div>
+        <div class="cap"><b>D1 · Ready</b>Today's list and one button. The language comes from the patient, or Auto.</div>
+      </div>
+      <div class="arrow">→</div>
+      <div>
+        <div class="phone">
+          <span class="num" style="left:-8px;top:-8px">2</span>
+          <div class="bar"><b>Lakshmi</b> · 0:42<span class="spacer"></span><span class="chip on">தமிழ் + English</span></div>
+          <div class="box tr" style="flex:1;line-height:1.8;font-size:10.5px">"சரி அம்மா, இந்த <span class="tag">BP tablet Amlodipine 5<small>drug</small></span> <span class="tag">காலையில ஒன்னு<small>morning</small></span>… <span class="tag">Metformin 500<small>drug</small></span> <span class="tag">night-ல சாப்பாட்டுக்கு அப்புறம்<small>night · after</small></span>, <s class="note">ரெண்டு வாரம்</s> <span class="tag">இல்ல, ஒரு மாசம்<small>fix</small></span>. <span class="tag">Sugar test next week<small>test</small></span>…"<div class="note" style="margin-top:4px">▍text lands 1–3 s behind and gets tagged</div></div>
+          <div><span class="chip">2 drugs</span> <span class="chip">1 fix</span> <span class="chip ghost">review?</span></div>
+          <div class="pill dark"><span class="lw" data-n="18" data-s="5"></span> ■ Done</div>
+        </div>
+        <div class="cap"><b>D2 · Listening</b>The doctor talks to the patient, not to the app. Words appear in the script they were spoken in.</div>
+      </div>
+      <div class="arrow">→</div>
+      <div>
+        <div class="phone">
+          <span class="num" style="left:-8px;top:-8px">3</span>
+          <div class="bar"><b>Plan for Lakshmi</b><span class="spacer"></span><span class="note">▶ visit</span></div>
+          <div class="med"><div><b>Amlodipine</b> 5 mg <span class="note">▶</span></div><div class="r"><span class="step"><span>−</span><span>1</span><span>+</span></span><span class="chip on">☀</span><span class="chip">◐</span><span class="chip">☾</span><span class="chip">any</span><span class="step"><span>−</span><span>30d</span><span>+</span></span></div></div>
+          <div class="med"><div><b>Metformin</b> 500 mg <span class="note">▶</span></div><div class="r"><span class="step"><span>−</span><span>1</span><span>+</span></span><span class="chip">☀</span><span class="chip">◐</span><span class="chip on">☾</span><span class="chip on">after</span><span class="step"><span>−</span><span>30d</span><span>+</span></span></div></div>
+          <div class="med amber"><div><b>Glimi…?</b> <span class="chip on">Glimepiride 1</span> <span class="chip">Gliclazide 40</span></div><div class="r"><span class="step"><span>−</span><span>1</span><span>+</span></span><span class="chip on">☀</span><span class="chip">◐</span><span class="chip">☾</span><span class="chip on">before</span></div></div>
+          <div class="box">Tests <span class="chip on">sugar test</span> <span class="chip ghost">+ HbA1c</span><br>Review in <span class="step"><span>−</span><span>1 wk</span><span>+</span></span></div>
+          <div class="spacer"></div>
+          <div style="display:flex;gap:6px"><div class="pill" style="flex:1;padding:6px">● Fix</div><div class="pill dark" style="flex:2;padding:6px">Send →</div></div>
+        </div>
+        <div class="cap"><b>D3 · Check &amp; send</b>Taps only, or hold "Fix" and say it. Amber needs one tap.</div>
+      </div>
+      <div class="arrow">→</div>
+      <div>
+        <div class="phone">
+          <span class="num" style="left:-8px;top:-8px">4</span>
+          <div class="bar"><b>Follow-ups</b><span class="spacer"></span><span class="chip on">1 flag</span></div>
+          <div class="box voice">⚠ <b>Lakshmi</b> · 9:01 PM<br><span class="ta">"கொஞ்சம் தல சுத்துது"</span> <span class="note">(dizzy)</span><div style="margin:4px 0"><div class="vn sm"><span class="play">▶</span><div class="track"><span class="wf" data-n="18" data-p="0" data-s="21"></span><div class="meta"><span>0:04</span><span>her voice</span></div></div></div></div><span class="chip">Call</span> <span class="chip">Seen</span></div>
+          <div class="box"><b>Lakshmi</b> · Metformin<br>D1 ☀— ☾✓ · D2 ☀○ ☾○ · D3 ☀○ ☾○</div>
+          <div class="box fill">Day 3 check: night, after food ✓</div>
+          <div class="box" style="opacity:.55"><b>Manjunath</b> · all taken ✓</div>
+          <div class="spacer"></div>
+          <div style="display:flex;justify-content:space-around;font-size:10px;border-top:1.5px solid var(--line);padding-top:6px"><span>Visits</span><b>Follow-ups</b></div>
+        </div>
+        <div class="cap"><b>D4 · Follow-ups</b>Flags in the patient's own words and voice.</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Patient phone · a messaging thread with the doctor</h2>
+    <div class="row">
+      <div>
+        <div class="phone">
+          <span class="num" style="left:-8px;top:-8px">5</span>
+          <div class="bar"><div class="av"></div><div><b>Dr. Priya Raman</b><br><span class="note">via Sollu</span></div></div>
+          <div class="chat">
+            <span class="day">Today</span>
+            <div class="msg"><div class="vn"><span class="play">▶</span><div class="track"><span class="wf" data-n="30" data-p="0" data-s="7"></span><div class="meta"><span>0:42</span><span>10:42</span></div></div><span class="who"></span></div></div>
+            <div class="msg"><b>மருந்து · Medicines</b><br>☀ காலை · Amlodipine · 1 <span class="note">▶</span><br>☾ Night · Metformin · 1<br>&nbsp;&nbsp;&nbsp;சாப்பாட்டுக்கு அப்புறம் <span class="note">▶</span><br>🧪 Sugar test · next week<span class="t">10:42</span></div>
+            <div class="msg">Tablet நேரத்துல நான் ஞாபகப்படுத்துறேன் 🙂 <span class="note">· Sollu</span><span class="t">10:42</span></div>
+          </div>
+          <div class="input"><div class="fake">hold mic to ask</div><div class="mic">●</div></div>
+        </div>
+        <div class="cap"><b>P1 · Plan arrives</b>Voice note + plan card, like any chat. ▶ plays the doctor's clip for that line.</div>
+      </div>
+      <div class="arrow">→</div>
+      <div>
+        <div class="phone">
+          <span class="num" style="left:-8px;top:-8px">6</span>
+          <div class="bar"><div class="av"></div><b>Dr. Priya Raman</b></div>
+          <div class="chat">
+            <div class="msg me"><div class="vn sm"><span class="play">▶</span><div class="track"><span class="wf" data-n="18" data-p="1" data-s="13"></span><div class="meta"><span>0:03</span><span>8:40 PM</span></div></div></div><span class="tag">"Night tablet சாப்பாட்டுக்கு முன்னாடியா, பின்னாடியா?"</span></div>
+            <div class="msg"><b>☾ Metformin · சாப்பாட்டுக்கு அப்புறம்</b><div style="margin:4px 0"><div class="vn sm"><span class="play">▶</span><div class="track"><span class="wf" data-n="18" data-p="0.6" data-s="3"></span><div class="meta"><span>0:04</span><span>doctor's voice</span></div></div></div></div><span class="note">"Metformin 500 night-ல சாப்பாட்டுக்கு அப்புறம்"</span><span class="t">8:40 PM</span></div>
+          </div>
+          <div class="input"><div class="fake">hold mic to ask</div><div class="mic">●</div></div>
+        </div>
+        <div class="cap"><b>P2 · Ask</b>She sends a voice message; the reply is the doctor's own clip. New symptoms → "call clinic" / 108.</div>
+      </div>
+      <div class="arrow">→</div>
+      <div>
+        <div class="phone">
+          <span class="num" style="left:-8px;top:-8px">7</span>
+          <div class="bar"><div class="av"></div><b>Dr. Priya Raman</b></div>
+          <div class="chat">
+            <span class="day">9:00 PM</span>
+            <div class="msg"><b>☾ Night tablet நேரம்</b><br>Metformin · சாப்பாட்டுக்கு அப்புறம்<div style="margin:4px 0"><div class="vn sm"><span class="play">▶</span><div class="track"><span class="wf" data-n="18" data-p="0.25" data-s="3"></span><div class="meta"><span>0:04</span><span>auto-plays</span></div></div></div></div><b>சாப்டீங்களா?</b><div style="margin-top:4px"><span class="chip">✓ சாப்டேன்</span> <span class="chip">அப்புறம்</span> <span class="chip">⚠ சரியில்ல</span></div><span class="t">9:00 PM</span></div>
+          </div>
+          <div class="input"><div class="fake">or just say it</div><div class="mic">●</div></div>
+        </div>
+        <div class="cap"><b>P3 · Check-in</b>The follow-up agent posts in the same chat, with a ring/notification. Reply by voice or one tap.</div>
+      </div>
+      <div class="arrow">→</div>
+      <div>
+        <div class="phone">
+          <span class="num" style="left:-8px;top:-8px">8</span>
+          <div class="bar"><div class="av"></div><b>Dr. Priya Raman</b></div>
+          <div class="chat">
+            <div class="msg me"><div class="vn sm"><span class="play">▶</span><div class="track"><span class="wf" data-n="18" data-p="1" data-s="21"></span><div class="meta"><span>0:04</span><span>9:01 PM</span></div></div></div><span class="tag">"சாப்டேன், ஆனா கொஞ்சம் தல சுத்துது"</span></div>
+            <div class="msg">✓ Metformin சாப்டாச்சு<br>⚠ தல சுத்துது: <b>Dr. Priya-க்கு சொல்லிட்டோம்.</b><br>அதிகமானா clinic-க்கு call பண்ணுங்க.<div style="margin-top:4px"><span class="chip">📞 Clinic</span> <span class="chip">108</span></div><span class="t">9:01 PM</span></div>
+          </div>
+          <div class="input"><div class="fake">hold mic to ask</div><div class="mic">●</div></div>
+        </div>
+        <div class="cap"><b>P4 · Logged</b>A problem flags D4 on the doctor's phone.</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Same flow in Kannada + English (Manjunath)</h2>
+    <div class="row">
+      <div>
+        <div class="phone">
+          <span class="num" style="left:-8px;top:-8px">K</span>
+          <div class="bar"><div class="av"></div><div><b>Dr. Priya Raman</b><br><span class="note">via Sollu</span></div></div>
+          <div class="chat kn">
+            <div class="msg"><div class="vn"><span class="play">▶</span><div class="track"><span class="wf" data-n="30" data-p="0" data-s="9"></span><div class="meta"><span>0:31</span><span>11:05</span></div></div><span class="who"></span></div></div>
+            <div class="msg"><b>ಮಾತ್ರೆ · Medicines</b><br>☀ ಬೆಳಿಗ್ಗೆ · Telmisartan 40 · 1 <span class="note">▶</span><br>☾ ರಾತ್ರಿ · Metformin 500 · 1<br>&nbsp;&nbsp;&nbsp;ಊಟದ ನಂತರ <span class="note">▶</span><span class="t">11:05</span></div>
+            <span class="day">9:00 PM</span>
+            <div class="msg"><b>☾ ರಾತ್ರಿ tablet ಸಮಯ</b><br>Metformin · ಊಟದ ನಂತರ<br><b>ಮಾತ್ರೆ ತಗೊಂಡ್ರಾ?</b><div style="margin-top:4px"><span class="chip">✓ ತಗೊಂಡೆ</span> <span class="chip">ಆಮೇಲೆ</span> <span class="chip">⚠ ಸರಿ ಇಲ್ಲ</span></div><span class="t">9:00 PM</span></div>
+          </div>
+          <div class="input"><div class="fake">hold mic to ask</div><div class="mic">●</div></div>
+        </div>
+        <div class="cap"><b>K · Kannada patient</b>Same components; only the language changes.</div>
+      </div>
+      <ul class="ann" style="width:520px">
+        <li><b>Open questions</b></li>
+        <li>1. The check-in prompt text (சாப்டீங்களா?) with no text-to-speech: text plus the doctor's clip (as drawn), or a few lines we record once by hand?</li>
+        <li>2. Template messages from Sollu in the thread are marked "· Sollu". OK, or should every message look like it comes from the doctor?</li>
+        <li>3. Keep the patient "Ask" (P2) in the demo, or cut it if 3 minutes is tight? The check-in agent (P3–P4) is the stronger beat.</li>
+        <li>4. Plan-card labels: mixed (☀ காலை · Amlodipine) as drawn, or fully in the patient's language?</li>
+      </ul>
+    </div>
+  </section>
+</div>
+<script>
+  // deterministic pseudo-random bar heights, speech-like envelope
+  function rng(seed){ let s=seed*9301+49297; return ()=>((s=(s*9301+49297)%233280)/233280); }
+  function heights(n, seed){ const r=rng(seed); const out=[]; for(let i=0;i<n;i++){ const env=Math.sin(Math.PI*(i+.5)/n)*.55+.45; out.push(Math.max(.14, Math.min(1, env*(.35+r()*.75)))); } return out; }
+  document.querySelectorAll('.wf').forEach(el=>{
+    const n=+el.dataset.n||30, p=+el.dataset.p||0, s=+el.dataset.s||1, H=22, bw=2.2, gap=1.6, W=n*(bw+gap);
+    const hs=heights(n,s); const cut=Math.round(n*p);
+    let svg=`<svg width="100%" height="${H}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`;
+    hs.forEach((h,i)=>{ const bh=h*(H-6); svg+=`<rect x="${i*(bw+gap)}" y="${(H-bh)/2}" width="${bw}" height="${bh}" rx="1.1" fill="${i<cut?'#1a1a1a':'#b9b9b2'}"/>`; });
+    const dx=Math.max(3,Math.min(W-3,cut*(bw+gap)));
+    svg+=`<circle cx="${dx}" cy="${H/2}" r="3.2" fill="#7a4fa3"/></svg>`;
+    el.innerHTML=svg;
+  });
+  document.querySelectorAll('.lw').forEach(el=>{
+    const n=+el.dataset.n||20, s=+el.dataset.s||1, H=18, bw=2.4, gap=2, W=n*(bw+gap);
+    const hs=heights(n,s);
+    let svg=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+    hs.forEach((h,i)=>{ const bh=Math.max(2,h*H); svg+=`<rect x="${i*(bw+gap)}" y="${(H-bh)/2}" width="${bw}" height="${bh}" rx="1.2" fill="#f0d7ff"/>`; });
+    el.innerHTML=svg+'</svg>';
+  });
+</script>
+</body>
+</html>

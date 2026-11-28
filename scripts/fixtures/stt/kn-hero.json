@@ -1,0 +1,129 @@
+{
+  "id": "kn-hero",
+  "lang": "kn",
+  "voiceId": "imphBib61OiJ8r9IfSGe",
+  "script": "ಬೆಳಿಗ್ಗೆ Amlodipine five ಒಂದು, ರಾತ್ರಿ Metformin five hundred ಊಟದ ನಂತರ, ಒಂದು ತಿಂಗಳು. Sugar test next week, ಒಂದು ವಾರ ಬಿಟ್ಟು ಬನ್ನಿ.",
+  "expected": {
+    "medicines": [
+      {
+        "name": "Amlodipine",
+        "strength": "5",
+        "times": [
+          "morning"
+        ]
+      },
+      {
+        "name": "Metformin",
+        "strength": "500",
+        "times": [
+          "night"
+        ],
+        "food": "after"
+      }
+    ],
+    "days": 30
+  },
+  "text": "ಬೆಳಿಗ್ಗೆ ಅಮ್ಲೋಡಿಪಿನ್ five ಒಂದು, ರಾತ್ರಿ ಮೆಟ್ಫಾರ್ಮಿನ್ five hundred, ಊಟದ ನಂತರ, ಒಂದು ತಿಂಗಳು. ಶುಗರ್ ಟೆಸ್ಟ್ next week, ಒಂದು ವಾರ ಬಿಟ್ಟು ಬನ್ನಿ.",
+  "words": [
+    {
+      "text": "ಬೆಳಿಗ್ಗೆ",
+      "start": 0.1,
+      "end": 0.58
+    },
+    {
+      "text": "ಅಮ್ಲೋಡಿಪಿನ್",
+      "start": 0.68,
+      "end": 1.46
+    },
+    {
+      "text": "five",
+      "start": 1.62,
+      "end": 1.88
+    },
+    {
+      "text": "ಒಂದು,",
+      "start": 2.16,
+      "end": 2.5
+    },
+    {
+      "text": "ರಾತ್ರಿ",
+      "start": 3.02,
+      "end": 3.5
+    },
+    {
+      "text": "ಮೆಟ್ಫಾರ್ಮಿನ್",
+      "start": 3.58,
+      "end": 4.32
+    },
+    {
+      "text": "five",
+      "start": 4.56,
+      "end": 4.74
+    },
+    {
+      "text": "hundred,",
+      "start": 4.82,
+      "end": 5.24
+    },
+    {
+      "text": "ಊಟದ",
+      "start": 5.44,
+      "end": 5.72
+    },
+    {
+      "text": "ನಂತರ,",
+      "start": 5.78,
+      "end": 6.16
+    },
+    {
+      "text": "ಒಂದು",
+      "start": 6.66,
+      "end": 6.88
+    },
+    {
+      "text": "ತಿಂಗಳು.",
+      "start": 6.96,
+      "end": 7.32
+    },
+    {
+      "text": "ಶುಗರ್",
+      "start": 8.02,
+      "end": 8.36
+    },
+    {
+      "text": "ಟೆಸ್ಟ್",
+      "start": 8.46,
+      "end": 8.76
+    },
+    {
+      "text": "next",
+      "start": 8.84,
+      "end": 9.12
+    },
+    {
+      "text": "week,",
+      "start": 9.2,
+      "end": 9.42
+    },
+    {
+      "text": "ಒಂದು",
+      "start": 9.8,
+      "end": 10.06
+    },
+    {
+      "text": "ವಾರ",
+      "start": 10.12,
+      "end": 10.42
+    },
+    {
+      "text": "ಬಿಟ್ಟು",
+      "start": 10.48,
+      "end": 10.76
+    },
+    {
+      "text": "ಬನ್ನಿ.",
+      "start": 10.8,
+      "end": 11.08
+    }
+  ]
+}

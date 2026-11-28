@@ -7,3 +7,6 @@ __pycache__/
 *.pyc
 node_modules/
 hack/
+dist
+e2e-shots/
+deck/out/
