@@ -16,7 +16,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { renderCards } from './cards';
 import { CAPTIONS, SPEAKER } from './captions';
-import { ROOT, VIDEO_DIR, VO_DIR, duration, readJson, sh, writeJson } from './common';
+import { DEMO_LANG, ROOT, VIDEO_DIR, VO_DIR, duration, readJson, sh, writeJson } from './common';
 
 const BUILD = path.join(VIDEO_DIR, 'build');
 const REC = path.join(BUILD, process.argv.includes('--rec') ? process.argv[process.argv.indexOf('--rec') + 1] : 'rec');
@@ -37,9 +37,8 @@ const INTRO_VO = { id: 'problem', at: 0.6, tail: 0.8 };
 const REC_HEAD = 0.2; // seconds after rec-start where the app shot begins
 /** The close: each part is an image held for lead + its narration + tail (or `hold` with none). */
 const NOKEY = path.join(BUILD, 'nokey.png');
-// The no-key still, cropped so the banner reads, then the close card ends the video.
+// The close card ends the video (the app itself is the demo: no setup screens).
 const OUTRO: { img: string; vo?: string; lead: number; tail: number; hold?: number; crop?: string }[] = [
-  { img: NOKEY, vo: 'nokey', lead: 0.3, tail: 0.6, crop: '820:461:262:48' },
   { img: card('close'), vo: 'close', lead: 0.3, tail: 1.3 },
 ];
 /** A live wait is shown in this long (or its real length if shorter), with a corner label. */
@@ -50,15 +49,12 @@ const ALIGN_END = new Set(['review']);
 const HOLDS: { match: (e: Ev, i: number, all: Ev[]) => boolean; at: number; extra: number; caption?: { who: string; text: string; dur: number } }[] = [
   // the 9 PM check-in card, with its caption
   { match: (e) => e.type === 'caption' && e.who === 'Sollu · 9 PM', at: 0.3, extra: 1.3 },
-  // the Hindi and Kannada plans: long enough to read the cards
-  { match: (e) => e.type === 'caption' && e.who === 'Hindi + English', at: 0.4, extra: 1.2 },
-  { match: (e) => e.type === 'caption' && e.who === 'Kannada + English', at: 0.4, extra: 1.2 },
   // Sollu's reply after her voice reply (Tamil on screen): what it says
   {
     match: (e, i, all) => e.type === 'wait-end' && all.slice(0, i).reverse().find((x) => x.type === 'click')?.label?.startsWith('Or just say it') === true,
     at: 0.25,
     extra: 1.0,
-    caption: { who: 'Sollu', text: 'Metformin taken. Dr. Priya has been told. If it gets worse, call right away.', dur: 2.2 },
+    caption: { who: 'Sollu', text: DEMO_LANG === 'hi' ? 'Thanks for taking it. Dr. Priya has been told about the dizziness. Rest; if it gets worse, call the clinic.' : 'Metformin taken. Dr. Priya has been told. If it gets worse, call right away.', dur: 2.2 },
   },
 ];
 /** Trim silent stretches in the app recording longer than this, keeping KEEP seconds each side. */
@@ -285,6 +281,9 @@ for (const [a, b] of skips) if (b - a > 5) caps.push({ who: 'Cut', text: `${(b -
 }
 for (const w of waits.filter((x) => !merged.has(x)))
   caps.push({ who: 'Live wait', text: `${w.what} · ${(w.b - w.a).toFixed(1)} s, sped up`, from: recToOut(w.a), to: recToOut(w.b) + 0.15, png: '', corner: true });
+
+// Corner labels (live waits, cuts) only on request: WAIT_LABELS=1.
+if (process.env.WAIT_LABELS !== '1') for (let i = caps.length - 1; i >= 0; i--) if (caps[i].corner) caps.splice(i, 1);
 
 async function renderCaptions() {
   const dir = path.join(BUILD, 'captions');

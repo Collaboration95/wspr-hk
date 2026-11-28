@@ -27,7 +27,7 @@ import { DEMO_SCRIPTS } from '../src/shared/demoScripts';
 import { classifyFollowUp } from '../src/shared/followup';
 import { parsePlan } from '../src/shared/parser';
 import type { Lang, Plan } from '../src/shared/types';
-import { ROOT, VIDEO_DIR, readEnvFile, readJson, voDurations, writeJson } from './video/common';
+import { DEMO_LANG, ROOT, VIDEO_DIR, readEnvFile, readJson, voDurations, writeJson } from './video/common';
 
 const MODE: 'live' | 'rehearse' | 'no-keys' = process.argv.includes('--rehearse') ? 'rehearse' : process.argv.includes('--no-keys') ? 'no-keys' : 'live';
 
@@ -242,9 +242,7 @@ const STAGE = `(() => {
   window.__focus = (which) => {
     const p = document.querySelector('main > .order-2'), d = document.querySelector('main > .order-3');
     for (const [el, on] of [[p, which !== 'doctor'], [d, which !== 'patient']]) {
-      if (!el) continue;
-      el.style.transition = 'opacity 700ms ease';
-      el.style.opacity = on ? '1' : '0.22';
+      if (el) el.style.visibility = on ? 'visible' : 'hidden';
     }
   };
   window.__pageRect = (el) => {
@@ -256,6 +254,7 @@ const STAGE = `(() => {
   window.__camera = (shot) => {
     const W = window.innerWidth, H = window.innerHeight;
     if (!shot) { document.body.style.transform = 'none'; return; }
+    if (shot.who) window.__focus(shot.who); // one phone on screen: switch with the cut
     const s = shot.s;
     let tx = W / 2 - shot.cx * s, ty = H / 2 - shot.cy * s;
     tx = Math.min(0, Math.max(W - W * s, tx)); ty = Math.min(0, Math.max(H - H * s, ty));
@@ -273,7 +272,7 @@ const mark = (type: string, extra: Record<string, unknown> = {}) => {
 };
 
 type Rect = { x: number; y: number; w: number; h: number };
-type Shot = { cx: number; cy: number; s: number };
+type Shot = { cx: number; cy: number; s: number; who?: 'patient' | 'doctor' };
 const shots: Record<string, Shot> = {};
 
 // The script cards beside the phones are demo scaffolding ("read this line"); the video hides them and
@@ -281,21 +280,25 @@ const shots: Record<string, Shot> = {};
 const STAGE_CSS = `
   [data-testid="script-doctor"], [data-testid="script-patient"] { display: none !important; }
   main > div:has([data-testid="script-doctor"]), main > div:has([data-testid="script-patient"]) { display: none !important; }
-  main section > .label { font-size: 15px !important; letter-spacing: .14em !important; color: #3a302a !important; }
+  /* video only: one phone at a time, no stage chrome (labels, the demo clock bar, other languages' patients) */
+  main section > .label { display: none !important; }
+  main > .order-2 section > div:nth-child(3) { visibility: hidden !important; }
+  .plist:not([data-testid="today-active-patient"]) { display: none !important; }
+  body { transition: none !important; }
 `;
 
 async function measure(page: Page) {
   const rect = (b: { x: number; y: number; width: number; height: number } | null): Rect => ({ x: b!.x, y: b!.y, w: b!.width, h: b!.height });
-  const cols = page.locator('main section');
-  const pCol = rect(await cols.nth(0).boundingBox());
-  const dCol = rect(await cols.nth(1).boundingBox());
-  // A shot is a focus point and a scale; at ~1.55x the portrait phones crop top/bottom around the action.
-  const cx = (r: Rect) => r.x + r.w / 2;
-  shots.doctor = { cx: cx(dCol), cy: dCol.y + dCol.h * 0.4, s: 1.55 };
-  shots.review = { cx: cx(dCol), cy: dCol.y + dCol.h * 0.6, s: 1.55 };
-  shots.followups = { cx: cx(dCol), cy: dCol.y + dCol.h * 0.36, s: 1.7 };
-  shots.patient = { cx: cx(pCol), cy: pCol.y + pCol.h * 0.6, s: 1.55 };
-  shots.phones = { cx: (cx(pCol) + cx(dCol)) / 2, cy: pCol.y + pCol.h / 2, s: 1.12 };
+  const phones = page.locator('main section > div:nth-child(2)');
+  const pCol = rect(await phones.nth(0).boundingBox());
+  const dCol = rect(await phones.nth(1).boundingBox());
+  // Video: one whole phone on screen at a time, centred and as large as the frame allows (no crops).
+  const full = (r: Rect, who: 'patient' | 'doctor'): Shot => ({ cx: r.x + r.w / 2, cy: r.y + r.h / 2, s: Math.min((H - 40) / r.h, 1.6), who });
+  shots.doctor = full(dCol, 'doctor');
+  shots.review = shots.doctor;
+  shots.followups = shots.doctor;
+  shots.patient = full(pCol, 'patient');
+  shots.phones = shots.doctor;
   log(`shots ${JSON.stringify(shots)}`);
 }
 
@@ -304,14 +307,15 @@ const focus = (page: Page, which: 'patient' | 'doctor' | null) =>
 
 /** A close shot on one element (in page coordinates, whatever the camera is doing now). */
 async function closeOn(page: Page, loc: Locator, s: number, name: string) {
-  const r = await loc.evaluate((el) => (window as unknown as { __pageRect(e: Element): Rect }).__pageRect(el));
-  shots[name] = { cx: r.x + r.w / 2, cy: r.y + r.h / 2, s };
+  // Video: no close-ups; the whole phone that holds the element stays on screen.
+  const inPatient = await loc.evaluate((el) => !!el.closest('main > .order-2'));
+  void s;
+  shots[name] = inPatient ? shots.patient : shots.doctor;
 }
 
 /** While the doctor talks: the waveform sheet, with the transcript area above it where Scribe's words land. */
 async function listeningShot(page: Page) {
   await closeOn(page, page.getByTestId('doctor-listening-sheet'), 1.55, 'listening');
-  shots.listening.cy -= 110;
 }
 
 /** On-screen English caption with no audio of its own (e.g. a Tamil chat bubble). */
@@ -403,6 +407,7 @@ const sttWords = (clip: string) =>
  * arrival splits it: Scribe's part, then the transcript held on screen at real speed, then OpenAI's part.
  */
 async function thinkWait(page: Page, done: Locator, words?: Locator) {
+  if (await done.isVisible().catch(() => false)) return; // already there (the narration slot covered the wait)
   if (words && !(await words.isVisible().catch(() => false))) {
     mark('wait-start', { what: 'Scribe' });
     await words.waitFor({ state: 'visible', timeout: 60_000 });
@@ -496,8 +501,8 @@ async function record(baseUrl: string) {
 
   await page.goto(baseUrl, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
-  await page.getByTestId('lang-ta').click();
-  curLang = 'ta';
+  await page.getByTestId(`lang-${DEMO_LANG}`).click();
+  curLang = DEMO_LANG;
   await page.getByTestId('speaker-doctor-play').waitFor({ state: 'attached' });
   await page.addStyleTag({ content: STAGE_CSS });
   await sleep(300);
@@ -585,7 +590,8 @@ async function record(baseUrl: string) {
 
     // ---- 9 PM check-in (its doctor clip was already heard twice: stopped at once), then her voice reply
     await say('checkin', vo, -650);
-    await click(page, page.getByTestId('clock-9pm'), '» 9 PM');
+    await page.getByTestId('clock-9pm').evaluate((b) => (b as HTMLButtonElement).click()); // the demo clock bar is off screen
+    mark('click', { label: '» 9 PM' });
     await page.getByTestId('msg-reminder').last().waitFor({ state: 'visible', timeout: 15_000 });
     await park(page, 120, 1000);
     await waitAudioStart(page, 6000);
@@ -598,17 +604,17 @@ async function record(baseUrl: string) {
     await thinkWait(page, page.getByTestId('msg-logged').last());
     await park(page, 1500, 1000); // a beat on "taken" in her chat before the doctor's side
     const flag = page.getByTestId('doctor-followups').getByTestId('flag-card').first();
-    await flag.waitFor({ state: 'visible', timeout: 15_000 });
+    await flag.waitFor({ state: 'attached', timeout: 15_000 }); // the doctor's phone is off screen until the cut
 
     // ---- the doctor's Follow-ups: only the problem, in her voice
     await focus(page, 'doctor');
     await camera(page, 'followups', 0);
     await say('flag', vo, -650);
-    await click(page, flag.locator('button').first(), 'flag: Lakshmi clip');
+    await click(page, flag.locator('button').first(), `flag: ${DEMO_SCRIPTS[DEMO_LANG].patient.name} clip`);
     await waitAudioStart(page);
-    // Play only the problem words ("கொஞ்சம் தலை சுத்துது"), found in Scribe's live word times for her reply.
-    const rw = sttWords('patient-reply-ta');
-    const pw = rw.find((w) => w.text.includes('கொஞ்ச')) ?? rw[Math.min(4, rw.length - 1)];
+    // Play only the problem words ("கொஞ்சம் தலை சுத்துது" / "थोड़ा चक्कर आ रहा है"), found in Scribe's live word times for the reply.
+    const rw = sttWords(`patient-reply-${DEMO_LANG}`);
+    const pw = rw.find((w) => /கொஞ்ச|थोड़ा|थोडा/.test(w.text)) ?? rw[Math.min(4, rw.length - 1)];
     const seek = pw ? Math.max(0, pw.start - 0.15) : 3.85;
     mark('flag-seek', { seek });
     await page.evaluate((t) => {
@@ -622,7 +628,8 @@ async function record(baseUrl: string) {
     await audioIdle(page, 300);
     await sleep(700);
 
-    // ---- Hindi and Kannada: the switch, the rest of each clip and its wait are cut ("skip"); a burst of the voice and the plan stay
+    // ---- optional (--langs, Tamil run only): Hindi and Kannada: the switch, the rest of each clip and its wait are cut ("skip"); a burst of the voice and the plan stay
+    if (process.argv.includes('--langs')) {
     await camera(page, 'review', 0);
     await say('langs', vo, 250);
     const LANGS = [
@@ -659,6 +666,7 @@ async function record(baseUrl: string) {
       mark('plan', { lang: l, meds });
       caption(label, `${who}'s plan: ${meds.join(', ')}`, 2.4);
       await sleep(2400);
+    }
     }
     mark('rec-end');
   } finally {
