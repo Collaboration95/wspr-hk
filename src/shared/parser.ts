@@ -1,10 +1,10 @@
-// Script-aware rule-based plan parser & drug normalizer (no API keys needed).
-// Supports Tamil script + English, Romanised Tanglish, Kannada script + English, and basic Hindi numbers.
+// Script-aware rule-based plan parser, deduplicator & drug normalizer (no API keys needed).
+// Supports Tamil + English, Hindi + English, Kannada + English, and Tanglish/Hinglish.
 // Every parsed card and field carries inclusive [startWordIndex, endWordIndex] spans over the
 // whitespace token list (or caller-supplied STT words array) so the UI can slice doctor audio clips.
 
-import { DRUGS, unitOf } from './drugs';
-import type { CardStatus, DrugEntry, FollowUpCard, Food, MedicineCard, Plan, Timing } from './types';
+import { DRUGS, type DrugCatalogEntry, unitOf } from './drugs';
+import type { CardStatus, DrugEntry, FollowUpCard, Food, Lang, MedicineCard, Plan, Timing } from './types';
 
 /** Inclusive [startWordIndex, endWordIndex] over the whitespace token list (0-based). */
 export type SourceSpan = [startWordIndex: number, endWordIndex: number];
@@ -50,11 +50,38 @@ export interface DrugMatchCandidate {
 export interface DrugMatchResult {
   best: DrugMatchCandidate | null;
   candidates: DrugMatchCandidate[];
+  /** True when the match came from an explicit Scribe look-alike (e.g. glyburide → Glimepiride). */
+  isLookalike?: boolean;
 }
 
+// Score thresholds for Latin-script drug matching:
+//   >= STRONG_MATCH_SCORE (0.85): confident match → canonical drug name
+//   AMBER_MIN_SCORE (0.70) .. < 0.85: close Latin near-miss → amber card with candidates from the 10
+//   < 0.70: weak match → dropped completely (never turned into an amber card)
+export const STRONG_MATCH_SCORE = 0.85;
+export const AMBER_MIN_SCORE = 0.70;
+
 // ============================================================================
-// Tokenization & script normalization
+// Tokenization & script helpers
 // ============================================================================
+
+const TAMIL_RE = /[\u0B80-\u0BFF]/;
+const DEVANAGARI_RE = /[\u0900-\u097F]/;
+const KANNADA_RE = /[\u0C80-\u0CFF]/;
+const INDIC_RE = /[\u0900-\u097F\u0B80-\u0BFF\u0C80-\u0CFF]/;
+
+type IndicScript = 'ta' | 'hi' | 'kn';
+
+function indicScriptOf(s: string): IndicScript | null {
+  if (TAMIL_RE.test(s)) return 'ta';
+  if (DEVANAGARI_RE.test(s)) return 'hi';
+  if (KANNADA_RE.test(s)) return 'kn';
+  return null;
+}
+
+function normalizeDevanagariDigits(s: string): string {
+  return s.replace(/[\u0966-\u096F]/g, (ch) => String(ch.charCodeAt(0) - 0x0966));
+}
 
 export function tokenizeWords(transcript: string, words?: WordInput[]): string[] {
   if (words && words.length > 0) {
@@ -64,10 +91,10 @@ export function tokenizeWords(transcript: string, words?: WordInput[]): string[]
 }
 
 const LEADING_PUNCT = /^[\s"'“”‘’([{«—–-]+/;
-const TRAILING_PUNCT = /[\s"'“”‘’)\]}».,!?;:…—–-]+$/;
+const TRAILING_PUNCT = /[\s"'“”‘’)\]}».,!?;:…—–\u0964\u0965-]+$/;
 
 export function cleanToken(raw: string): string {
-  return raw
+  return normalizeDevanagariDigits(raw)
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .replace(LEADING_PUNCT, '')
     .replace(TRAILING_PUNCT, '')
@@ -78,7 +105,7 @@ export function cleanToken(raw: string): string {
  * Normalize a token by lowercasing and stripping Tamil/Tanglish/Kannada case suffixes
  * attached either with a hyphen ("night-ல", "week-க்கு", "month-la") or glued directly
  * onto a Latin word ("nightக்கு", "weekக்கு", "nightல").
- * Pure Tamil/Kannada tokens are kept intact so real words are never truncated.
+ * Pure Tamil/Hindi/Kannada tokens are kept intact so real words are never truncated.
  */
 export function stripCaseSuffix(s: string): string {
   let out = s.toLowerCase();
@@ -90,12 +117,12 @@ export function stripCaseSuffix(s: string): string {
 }
 
 function hasSentenceBreakAfter(raw: string): boolean {
-  return /[.!?;…\n]$/.test(raw.replace(/["'”’)\]]+$/, ''));
+  return /[.!?;…\u0964\u0965\n]$/.test(raw.replace(/["'”’)\]]+$/, ''));
 }
 
 function hasHardPeriodAfter(raw: string): boolean {
   const s = raw.replace(/["'”’)\]]+$/, '');
-  return /(?<!\.)[.!?;]$/.test(s);
+  return /(?<!\.)[.!?;\u0964\u0965]$/.test(s);
 }
 
 function hasCommaAfter(raw: string): boolean {
@@ -103,7 +130,7 @@ function hasCommaAfter(raw: string): boolean {
 }
 
 // ============================================================================
-// Indic (Tamil + Kannada) → Latin phonetic transliteration
+// Indic (Tamil + Kannada) → Latin phonetic transliteration (kept as utility export)
 // ============================================================================
 
 const TAMIL_VOWELS: Record<string, string> = {
@@ -209,11 +236,271 @@ export function transliterateIndicToLatin(input: string): string {
 }
 
 // ============================================================================
-// Fuzzy + phonetic drug matching
+// Multilingual lexicons (Tamil, Hindi, Kannada, Tanglish, Hinglish, English)
+// ============================================================================
+
+const ENGLISH_NUMBER_WORDS: Record<string, number> = {
+  half: 0.5, '½': 0.5,
+  zero: 0,
+  one: 1, single: 1, once: 1,
+  two: 2, twice: 2, double: 2,
+  three: 3, thrice: 3,
+  four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
+  sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, twentyfive: 25, thirty: 30, forty: 40, fifty: 50,
+  sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  hundred: 100, thousand: 1000,
+};
+
+const NUMBER_WORDS: Record<string, number> = {
+  ...ENGLISH_NUMBER_WORDS,
+  // Tamil script
+  'அரை': 0.5, 'அர': 0.5,
+  'ஒன்னு': 1, 'ஒன்று': 1, 'ஒரு': 1, 'ஒண்ணு': 1, 'ஓர்': 1,
+  'ஒன்றரை': 1.5, 'ஒண்ணரை': 1.5,
+  'ரெண்டு': 2, 'இரண்டு': 2, 'இரு': 2,
+  'மூணு': 3, 'மூன்று': 3, 'மூனு': 3,
+  'நாலு': 4, 'நான்கு': 4,
+  'அஞ்சு': 5, 'ஐந்து': 5,
+  'ஆறு': 6, 'ஏழு': 7, 'ஏலு': 7, 'எட்டு': 8, 'ஒன்பது': 9, 'பத்து': 10,
+  'பதினாலு': 14, 'பதினைஞ்சு': 15, 'பதினைந்து': 15, 'இருபது': 20, 'முப்பது': 30,
+  // Tanglish
+  arai: 0.5, onnu: 1, ondru: 1, oru: 1, onnarai: 1.5,
+  rendu: 2, irandu: 2, moonu: 3, moondru: 3, munu: 3,
+  naalu: 4, naangu: 4, anju: 5, ainthu: 5, aaru: 6, ezhu: 7, ettu: 8,
+  pathu: 10, paththu: 10, padhinanju: 15, irupathu: 20, muppathu: 30,
+  // Kannada script + roman
+  'ಅರ್ಧ': 0.5, ardha: 0.5,
+  'ಒಂದು': 1, ondu: 1, 'ಒಂದೂವರೆ': 1.5,
+  'ಎರಡು': 2, eradu: 2,
+  'ಮೂರು': 3, mooru: 3, muru: 3,
+  'ನಾಲ್ಕು': 4, naalku: 4,
+  'ಐದು': 5, aidu: 5,
+  'ಆರು': 6, 'ಏಳು': 7, elu: 7, 'ಎಂಟು': 8, 'ಹತ್ತು': 10, hattu: 10,
+  'ಹದಿನೈದು': 15, 'ಮೂವತ್ತು': 30,
+  // Hindi (Devanagari + Hinglish)
+  'आधा': 0.5, 'आधी': 0.5, aadha: 0.5, aadhi: 0.5,
+  'एक': 1, ek: 1,
+  'डेढ़': 1.5, dedh: 1.5,
+  'दो': 2, do: 2,
+  'तीन': 3, teen: 3,
+  'चार': 4, chaar: 4, char: 4,
+  'पांच': 5, 'पाँच': 5, paanch: 5, panch: 5,
+  'छह': 6, 'छः': 6, chhah: 6, che: 6,
+  'सात': 7, saat: 7,
+  'आठ': 8, aath: 8,
+  'नौ': 9, nau: 9,
+  'दस': 10, das: 10,
+  'चौदह': 14, chaudah: 14,
+  'पंद्रह': 15, 'पन्द्रह': 15, pandrah: 15,
+  'बीस': 20, bees: 20,
+  'तीस': 30, tees: 30,
+};
+
+const TIMING_WORDS: Record<string, Timing> = {
+  // Morning
+  morning: 'morning', am: 'morning', breakfast: 'morning',
+  'காலை': 'morning', 'காலையில': 'morning', 'காலைல': 'morning', 'காலையில்': 'morning',
+  'காலையிலே': 'morning', 'காலையிலும்': 'morning', 'காலைலயும்': 'morning', 'கால': 'morning', 'மார்னிங்': 'morning',
+  kaalai: 'morning', kaalaiyila: 'morning', kaalaila: 'morning', kalai: 'morning', kalaila: 'morning',
+  'ಬೆಳಿಗ್ಗೆ': 'morning', 'ಬೆಳಗ್ಗೆ': 'morning', beligge: 'morning', belagge: 'morning',
+  'सुबह': 'morning', 'सवेरे': 'morning', 'प्रातः': 'morning', subah: 'morning', savere: 'morning',
+  // Afternoon
+  afternoon: 'afternoon', noon: 'afternoon', lunch: 'afternoon',
+  'மதியம்': 'afternoon', 'மதியானம்': 'afternoon', 'மதியத்துல': 'afternoon', 'மதியமும்': 'afternoon', 'பகல்': 'afternoon', 'பகல்ல': 'afternoon',
+  madhiyam: 'afternoon', madhiyanam: 'afternoon', mathiyam: 'afternoon', pagal: 'afternoon',
+  'ಮಧ್ಯಾಹ್ನ': 'afternoon', madhyahna: 'afternoon',
+  'दोपहर': 'afternoon', dopahar: 'afternoon',
+  // Night
+  night: 'night', evening: 'night', bedtime: 'night', dinner: 'night', pm: 'night', hs: 'night', qhs: 'night',
+  'ராத்திரி': 'night', 'ராத்திரியில': 'night', 'ராத்திரில': 'night', 'ராத்திரியிலும்': 'night',
+  'இரவு': 'night', 'இரவில்': 'night', 'இரவுல': 'night', 'இரவிலும்': 'night',
+  'நைட்': 'night', 'நைட்டு': 'night', 'நைட்ல': 'night', 'நைட்டுக்கு': 'night', 'சாயங்காலம்': 'night', 'மாலை': 'night',
+  raathiri: 'night', rathiri: 'night', raathri: 'night', iravu: 'night', nightla: 'night',
+  'ರಾತ್ರಿ': 'night', 'ಸಂಜೆ': 'night', ratri: 'night', raatri: 'night', sanje: 'night',
+  'रात': 'night', 'रात्रि': 'night', 'शाम': 'night', raat: 'night', shaam: 'night', sham: 'night',
+};
+
+const DURATION_UNITS: Record<string, number> = {
+  // days
+  day: 1, days: 1,
+  'நாள்': 1, 'நாட்கள்': 1, 'நாளைக்கு': 1, 'நாளுக்கு': 1, 'நாளில்': 1, 'நாத்துல': 1, 'நாளுக்குத்தான்': 1,
+  naal: 1, naatkal: 1, naalaikku: 1,
+  'ದಿನ': 1, 'ದಿನಗಳು': 1, 'ದಿನಕ್ಕೆ': 1, dina: 1,
+  'दिन': 1, 'दिनों': 1, 'दिनो': 1, din: 1, dino: 1,
+  // weeks
+  week: 7, weeks: 7, wk: 7, wks: 7,
+  'வாரம்': 7, 'வாரங்கள்': 7, 'வாரத்துக்கு': 7, 'வாரத்துல': 7, 'வாரத்தில்': 7,
+  vaaram: 7, varam: 7, vaarathula: 7,
+  'ವಾರ': 7, 'ವಾರಗಳು': 7, 'ವಾರಕ್ಕೆ': 7, vaara: 7,
+  'हफ्ता': 7, 'हफ्ते': 7, 'हफ़्ता': 7, 'हफ़्ते': 7, 'सप्ताह': 7, hafta: 7, hafte: 7, saptah: 7,
+  // months
+  month: 30, months: 30,
+  'மாசம்': 30, 'மாதம்': 30, 'மாசத்துக்கு': 30, 'மாதத்துக்கு': 30, 'மாசத்துல': 30, 'மாதத்தில்': 30, 'மாதங்கள்': 30,
+  maasam: 30, masam: 30, maadham: 30, maasathula: 30, maasathukku: 30,
+  'ತಿಂಗಳು': 30, 'ತಿಂಗಳ': 30, 'ತಿಂಗಳಿಗೆ': 30, tingalu: 30,
+  'महीना': 30, 'महीने': 30, 'महीनों': 30, 'माह': 30, mahina: 30, mahine: 30,
+};
+
+const FREQ_COUNT_UNITS = new Set([
+  'time', 'times', 'வாட்டி', 'தடவை', 'வேளை', 'முறை',
+  'vaati', 'vaatti', 'thadava', 'thadavai', 'velai', 'murai',
+  'ಸಲ', 'ಬಾರಿ', 'sala', 'baari',
+  'बार', 'वक्त', 'वक़्त', 'दफा', 'baar', 'bar', 'waqt',
+]);
+
+const FOOD_NOUNS = new Set([
+  'food', 'meal', 'meals', 'eating', 'eat', 'breakfast', 'lunch', 'dinner', 'stomach',
+  'சாப்பாட்டுக்கு', 'சாப்பாடு', 'சாப்பிடுறதுக்கு', 'சாப்பிடுவதற்கு', 'சாப்பிட்ட', 'சாப்பிட்டதுக்கு', 'வயித்துல', 'வயிற்றில்', 'வயிறு',
+  'saapaattukku', 'saapaatukku', 'saapattukku', 'sapattuku', 'saapitta', 'saapadu', 'vayitla', 'vayithula', 'vayiru',
+  'ಊಟದ', 'ಊಟಕ್ಕೆ', 'ಊಟ', 'ತಿಂಡಿ', 'ಹೊಟ್ಟೆಯಲ್ಲಿ', 'ಹೊಟ್ಟೆ',
+  'ootada', 'ootakke', 'oota', 'tindi', 'hotte',
+  'खाने', 'खाना', 'भोजन', 'नाश्ता', 'नाश्ते', 'पेट',
+  'khane', 'khaana', 'khana', 'bhojan', 'nashta', 'nashte', 'pet',
+]);
+
+/** Hindi postpositions connecting food noun to before/after ("खाने के बाद", "खाने से पहले"). */
+const FOOD_LINKERS = new Set(['के', 'से', 'ke', 'se']);
+
+const BEFORE_WORDS = new Set([
+  'before', 'empty', 'fasting',
+  'முன்னாடி', 'முன்', 'முன்னால்', 'வெறும்',
+  'munnadi', 'munnaadi', 'mun', 'verum',
+  'ಮೊದಲು', 'ಮುನ್ನ', 'ಮುಂಚೆ', 'ಖಾಲಿ',
+  'modalu', 'munche', 'khali', 'khaali',
+  'पहले', 'खाली', 'भूखे', 'pehle', 'pahle',
+]);
+
+const AFTER_WORDS = new Set([
+  'after', 'with',
+  'அப்புறம்', 'அப்பறம்', 'அப்புறமா', 'அப்பறமா', 'பின்னாடி', 'பின்னாடியா', 'பின்', 'பிறகு',
+  'apram', 'aprom', 'appuram', 'pinnadi', 'pinnaadi', 'piragu',
+  'ನಂತರ', 'ಮೇಲೆ', 'ಆಮೇಲೆ',
+  'nantara', 'mele',
+  'बाद', 'पश्चात', 'baad', 'bad',
+]);
+
+const SINGLE_AFTER_FOOD = new Set([
+  'சாப்பிட்டுட்டு', 'சாப்பிட்டவுடன்', 'சாப்பிட்டுவிட்டு', 'saapittu', 'saaptu', 'saappittuttu',
+]);
+
+const NEGATION_WORDS = new Set([
+  'no', 'nope', 'not', 'actually', 'sorry', 'instead',
+  'இல்ல', 'இல்லை', 'வேணாம்', 'வேண்டாம்',
+  'illa', 'illai', 'vendaam', 'venam',
+  'ಅಲ್ಲ', 'ಬೇಡ', 'alla', 'beda',
+  'नहीं', 'नही', 'मत', 'nahi', 'nahin',
+]);
+
+const TABLET_WORDS = new Set([
+  'tablet', 'tablets', 'tab', 'tabs', 'pill', 'pills', 'capsule', 'capsules', 'cap', 'dose',
+  'மாத்திரை', 'மாத்திரைகள்', 'டேப்லெட்', 'கேப்சூல்',
+  'maathirai', 'mathirai', 'mathrai',
+  'ಮಾತ್ರೆ', 'ಮಾತ್ರೆಗಳು', 'maatre',
+  'गोली', 'गोलियां', 'गोलियाँ', 'दवाई', 'दवा', 'टेबलेट', 'टैबलेट', 'goli', 'goliya', 'goliyan', 'dawai', 'dawa',
+]);
+
+const UNIT_WORDS = new Set(['mg', 'mcg', 'ug', 'iu', 'ml', 'gm', 'g']);
+
+const FILLER_WORDS = new Set([
+  // Tamil
+  'ஆ', 'அ', 'ஆங்', 'உம்', 'ஹ்ம்', 'சரி', 'சரிங்க', 'அம்மா', 'அப்பா', 'இந்த', 'அந்த',
+  'நீங்க', 'நீங்கள்', 'நான்', 'பாருங்க', 'பாருங்கள்', 'பார்த்தேன்', 'பார்த்தே', 'பாத்தேன்', 'பாத்தே',
+  'அதுக்கப்புறம்', 'அதுக்கு', 'அப்புறம்', 'அதாவது', 'எடுத்துக்கணும்', 'எடுத்துக்கோங்க', 'எடுத்துக்க', 'சாப்பிடணும்', 'சாப்பிடுங்க', 'போடுங்க',
+  'sari', 'saringa', 'amma', 'appa', 'indha', 'andha', 'neenga', 'paarunga', 'paarthen',
+  // Hindi
+  'ठीक', 'है', 'हैं', 'जी', 'शर्मा', 'अम्मा', 'माताजी', 'सर', 'मैडम', 'यह', 'ये', 'वह', 'वो',
+  'की', 'का', 'के', 'को', 'से', 'में', 'पर', 'तक', 'और', 'भी', 'तो', 'ही',
+  'लेना', 'लेनी', 'लेने', 'लीजिए', 'लीजिये', 'ले', 'ली', 'अच्छा', 'हाँ', 'हां',
+  'theek', 'thik', 'hai', 'ji', 'sharma', 'yeh', 'ye', 'ko', 'ki', 'ka', 'ke', 'tak', 'lijiye', 'lena',
+  // Kannada
+  'ಸರಿ', 'ಸರ್', 'ಅಮ್ಮ', 'ಅಪ್ಪ', 'ಈ', 'ಆ', 'ನೀವು', 'ನಾನು', 'ನಿಮ್ಮ', 'ತಗೊಳ್ಳಿ', 'ತೆಗೆದುಕೊಳ್ಳಿ',
+  // English
+  'ok', 'okay', 'um', 'uh', 'er', 'ah', 'so', 'and', 'then', 'for', 'a', 'an', 'the',
+]);
+
+const PREFIX_DESCRIPTORS = new Set([
+  'bp', 'sugar', 'cholesterol', 'thyroid', 'heart', 'pain', 'fever', 'gas', 'acidity', 'allergy', 'cold', 'cough', 'nerve', 'sleep',
+  'சுகர்', 'காய்ச்சல்', 'காச்சல்', 'வலி', 'சளி', 'கேஸ்', 'தைராய்டு',
+  'शुगर', 'बीपी', 'बुखार', 'दर्द', 'गैस', 'एसिडिटी', 'एलर्जी', 'कोलेस्ट्रॉल',
+  'ಶುಗರ್', 'ಬಿಪಿ', 'ಜ್ವರ', 'ನೋವು',
+  'இந்த', 'அந்த', 'indha', 'andha', 'this', 'that', 'the', 'your', 'unga', 'உங்க', 'ಈ', 'ಆ',
+  'यह', 'ये', 'की', 'का', 'के', 'वाली', 'वाला',
+  ...TABLET_WORDS,
+]);
+
+const FOLLOWUP_CUES = new Set([
+  'review', 'followup', 'follow-up', 'revisit', 'checkup', 'check-up', 'check', 'visit',
+  'வாங்க', 'வரணும்', 'பாக்கலாம்', 'பார்க்கலாம்', 'திரும்ப', 'காட்டுங்க', 'பண்ணிட்டு', 'பண்ணுங்க',
+  'vaanga', 'varanum', 'thirumba', 'paarkalam', 'paakalam',
+  'ಬನ್ನಿ', 'ತೋರಿಸಿ', 'ಮಾಡಿಸಿ', 'ಮಾಡ್ಸಿ', 'banni', 'torisi', 'come', 'back', 'next',
+  'आइए', 'आना', 'दिखाइए', 'दिखाना', 'करवा', 'करवाना', 'अगले', 'वापस', 'aaiye', 'aana', 'karwa', 'agle',
+]);
+
+/** Verbs indicating a lab test should be done (used to disambiguate "Lipitor next week பண்ணிட்டு வாங்க"). */
+const TEST_ACTION_VERBS = new Set([
+  'test', 'tests', 'profile', 'panel', 'check', 'done', 'get',
+  'டெஸ்ட்', 'பரிசோதனை', 'பண்ணிட்டு', 'பண்ணுங்க', 'எடுத்துக்கணும்', 'எடுங்க', 'வாங்க',
+  'टेस्ट', 'जांच', 'जाँच', 'करवा', 'करवाना', 'लीजिए', 'लीजिये',
+  'ಟೆಸ್ಟ್', 'ಪರೀಕ್ಷೆ', 'ಮಾಡಿಸಿ', 'ಮಾಡ್ಸಿ', 'ಬನ್ನಿ',
+]);
+
+// Comprehensive stop-list of ordinary Tamil, Hindi, Kannada, and English words that must NEVER become drugs.
+const NON_DRUG_STOP = new Set([
+  ...Object.keys(NUMBER_WORDS),
+  ...Object.keys(TIMING_WORDS),
+  ...Object.keys(DURATION_UNITS),
+  ...FREQ_COUNT_UNITS,
+  ...FOOD_NOUNS,
+  ...FOOD_LINKERS,
+  ...BEFORE_WORDS,
+  ...AFTER_WORDS,
+  ...SINGLE_AFTER_FOOD,
+  ...NEGATION_WORDS,
+  ...TABLET_WORDS,
+  ...UNIT_WORDS,
+  ...FILLER_WORDS,
+  ...PREFIX_DESCRIPTORS,
+  ...FOLLOWUP_CUES,
+  ...TEST_ACTION_VERBS,
+  // Common English conversational & medical non-drug words
+  'point', 'sir', 'madam', 'maam', 'or', 'in', 'to', 'of', 'at', 'on', 'by', 'is', 'are', 'was', 'be', 'it',
+  'you', 'we', 'my', 'our', 'take', 'have', 'has', 'had', 'do', 'does', 'did', 'will', 'can', 'should', 'must',
+  'daily', 'every', 'regular', 'continue', 'stop', 'start', 'needed', 'when', 'if', 'but', 'just', 'now',
+  'today', 'tomorrow', 'water', 'plenty', 'drink', 'rest', 'sleep', 'walk', 'walking', 'well', 'good', 'fine',
+  'right', 'normal', 'high', 'low', 'little', 'more', 'less', 'please', 'doctor', 'clinic', 'hospital',
+  'medicine', 'medicines', 'syrup', 'powder', 'drops', 'injection', 'cream', 'ointment',
+  'blood', 'urine', 'lipid', 'scan', 'xray', 'x-ray', 'ecg', 'echo', 'hba1c', 'tsh', 'cbc', 'ultrasound', 'creatinine',
+  'od', 'bd', 'bid', 'tds', 'tid', 'sos', 'prn', 'stat',
+  'only', 'also', 'plus', 'very', 'much', 'about', 'again', 'after', 'before', 'until', 'about', 'nothing', 'everything',
+  // Common Tamil conversational words (including screenshot bug triggers)
+  'நீங்க', 'நீங்கள்', 'பாருங்க', 'பாருங்கள்', 'பார்த்தேன்', 'பார்த்தே', 'பாத்தேன்', 'பாத்தே',
+  'எப்படி', 'இருக்கீங்க', 'இருக்கு', 'இருக்கும்', 'தூக்கம்', 'சரியா', 'வருதா', 'நடக்கிறீங்களா', 'நடக்கறீங்களா',
+  'தினமும்', 'பயப்படாதீங்க', 'எல்லாம்', 'கொஞ்சம்', 'அதிகமா', 'கம்மியா', 'குறைவா', 'தண்ணி', 'நிறைய', 'குடிங்க',
+  'ஆனா', 'ஆனால்', 'போதும்', 'சொல்லுங்க', 'கேளுங்க', 'தலை', 'சுத்துது', 'நெஞ்சு', 'மூச்சு', 'மயக்கம்', 'வாந்தி',
+  'இருந்தா', 'இருந்தால்', 'irundha', 'irundhal', 'கழிச்சு', 'கழித்து', 'kazhichu', 'மட்டும்', 'mattum',
+  'saapidanum', 'saapidungaa', 'saapdunga', 'உங்கள்',
+  // Common Hindi conversational words
+  'आप', 'आपका', 'आपकी', 'आपने', 'मैं', 'मैंने', 'हम', 'हमारा', 'थोड़ा', 'ज्यादा', 'कम', 'बहुत', 'सब', 'कुछ',
+  'पानी', 'पीजिए', 'आराम', 'करें', 'रोज़', 'रोज', 'प्रतिदिन', 'देखिए', 'देखा', 'बताइए', 'सुनिए',
+  'चक्कर', 'उल्टी', 'सीने', 'सांस', 'बेहोश', 'सिर', 'तबीयत', 'खराब', 'ब्लड', 'लिपिड', 'शुगर', 'हूँ', 'हूं', 'था', 'थी', 'होगी', 'होगा',
+  // Common Kannada conversational words
+  'ಬಿಟ್ಟು', 'bittu', 'ಇದೆ', 'ಇಲ್ಲ', 'ಸ್ವಲ್ಪ', 'ಜಾಸ್ತಿ', 'ಕಡಿಮೆ', 'ನೀರು', 'ಕುಡಿಯಿರಿ', 'ದಿನಾ',
+  'ತಲೆ', 'ಸುತ್ತು', 'ಸುತ್ತುತ್ತೆ', 'ವಾಂತಿ', 'ಎದೆ', 'ನೋವು', 'ಆದ್ರೆ', 'ಆದರೆ', 'ಮಾಡಿ', 'ಮಾತ್ರ', 'ತಗೊಂಡೆ',
+]);
+
+export function isStopWord(raw: string): boolean {
+  const norm = stripCaseSuffix(cleanToken(raw));
+  return !norm || NON_DRUG_STOP.has(norm);
+}
+
+// ============================================================================
+// Fuzzy + phonetic drug matching (strictly script-isolated, zero Indic fuzzy)
 // ============================================================================
 
 function normRawKey(s: string): string {
-  return s
+  return normalizeDevanagariDigits(s)
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .toLowerCase()
     .replace(/[-_./]+/g, ' ')
@@ -221,15 +508,17 @@ function normRawKey(s: string): string {
     .trim();
 }
 
-function normLatin(s: string): string {
-  const hasIndic = /[\u0B80-\u0CFF]/.test(s);
-  const base = hasIndic ? transliterateIndicToLatin(s) : s;
-  return base.toLowerCase().replace(/[^a-z0-9]/g, '');
+function normCompactIndic(s: string): string {
+  return s.replace(/[\u200B-\u200D\uFEFF\s\-_./]+/g, '').trim();
 }
 
-/** Phonetic fold tuned for Indian English / Tamil / Kannada drug pronunciation & STT errors. */
-function phoneticKey(s: string): string {
-  let p = normLatin(s);
+function normLatinOnly(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/** Phonetic fold tuned for Indian English drug pronunciation & STT errors (Latin-only). */
+function phoneticKey(latin: string): string {
+  let p = normLatinOnly(latin);
   if (!p) return '';
   p = p
     .replace(/ph/g, 'f')
@@ -294,33 +583,68 @@ function diceSimilarity(a: string, b: string): number {
   return (2 * inter) / (a.length - 1 + (b.length - 1));
 }
 
-interface IndexedDrugTerm {
-  drug: DrugEntry;
+interface IndexedLatinTerm {
+  drug: DrugCatalogEntry;
   rawKey: string;
   latin: string;
   phon: string;
   isCanonical: boolean;
 }
 
-const DRUG_INDEX: IndexedDrugTerm[] = [];
-const EXACT_MAP = new Map<string, DrugEntry>();
+interface IndexedIndicTerm {
+  drug: DrugCatalogEntry;
+  rawKey: string;
+  compact: string;
+  script: IndicScript;
+}
+
+const LATIN_INDEX: IndexedLatinTerm[] = [];
+const EXACT_LATIN_MAP = new Map<string, DrugCatalogEntry>();
+const EXACT_PHRASE_MAP = new Map<string, DrugCatalogEntry>();
+const EXACT_INDIC_MAP = new Map<string, DrugCatalogEntry>();
+const INDIC_INDEX: IndexedIndicTerm[] = [];
+const LOOKALIKE_MAP = new Map<string, DrugCatalogEntry>();
 
 for (const drug of DRUGS) {
-  const terms = [drug.name, ...drug.aliases];
-  for (let i = 0; i < terms.length; i++) {
-    const rawKey = normRawKey(terms[i]);
-    const latin = normLatin(terms[i]);
-    const phon = phoneticKey(terms[i]);
+  // Canonical + Latin aliases
+  const latinTerms = [drug.name, ...drug.latinAliases];
+  for (let i = 0; i < latinTerms.length; i++) {
+    const rawKey = normRawKey(latinTerms[i]);
+    const latin = normLatinOnly(latinTerms[i]);
+    const phon = phoneticKey(latinTerms[i]);
     if (!rawKey) continue;
-    if (!EXACT_MAP.has(rawKey)) EXACT_MAP.set(rawKey, drug);
-    if (latin && latin.length >= 4 && !EXACT_MAP.has(latin)) EXACT_MAP.set(latin, drug);
-    DRUG_INDEX.push({ drug, rawKey, latin, phon, isCanonical: i === 0 });
+    if (!EXACT_PHRASE_MAP.has(rawKey)) EXACT_PHRASE_MAP.set(rawKey, drug);
+    if (!rawKey.includes(' ')) {
+      if (!EXACT_LATIN_MAP.has(rawKey)) EXACT_LATIN_MAP.set(rawKey, drug);
+      if (latin && !EXACT_LATIN_MAP.has(latin)) EXACT_LATIN_MAP.set(latin, drug);
+    } else if (latin && latin.length >= 6 && !EXACT_LATIN_MAP.has(latin)) {
+      EXACT_LATIN_MAP.set(latin, drug);
+    }
+    LATIN_INDEX.push({ drug, rawKey, latin, phon, isCanonical: i === 0 });
+  }
+
+  // Known Indic spellings (Tamil, Devanagari, Kannada) — exact/near-exact only
+  for (const spelling of drug.indicSpellings) {
+    const rawKey = normRawKey(spelling);
+    const compact = normCompactIndic(spelling);
+    const script = indicScriptOf(spelling);
+    if (!compact || !script) continue;
+    if (!EXACT_PHRASE_MAP.has(rawKey)) EXACT_PHRASE_MAP.set(rawKey, drug);
+    if (!EXACT_INDIC_MAP.has(compact)) EXACT_INDIC_MAP.set(compact, drug);
+    INDIC_INDEX.push({ drug, rawKey, compact, script });
+  }
+
+  // Known Scribe look-alikes (e.g. "glyburide", "glibenclamide" → amber suggesting Glimepiride)
+  for (const la of drug.lookalikes) {
+    const k = normLatinOnly(la);
+    if (k && !LOOKALIKE_MAP.has(k)) LOOKALIKE_MAP.set(k, drug);
   }
 }
 
-function scorePair(qLatin: string, qPhon: string, term: IndexedDrugTerm): number {
+function scoreLatinPair(qLatin: string, qPhon: string, term: IndexedLatinTerm): number {
   if (!qLatin || !term.latin) return 0;
-  if (term.latin.length <= 4 || qLatin.length <= 3) {
+  // Short brand names (<= 4 chars like Pan, Mox, Dolo, Azee) require exact match only
+  if (term.latin.length <= 4 || qLatin.length <= 4) {
     return qLatin === term.latin ? 1 : 0;
   }
   if (qLatin === term.latin) return 1;
@@ -330,6 +654,9 @@ function scorePair(qLatin: string, qPhon: string, term: IndexedDrugTerm): number
 
   const maxPhon = Math.max(qPhon.length, term.phon.length);
   const phonLev = maxPhon > 0 ? 1 - levenshtein(qPhon, term.phon) / maxPhon : 0;
+
+  // Reject unrelated words early before blending
+  if (lev < 0.55 && phonLev < 0.65) return Math.min(lev, 0.55);
 
   const dice = diceSimilarity(qLatin, term.latin);
 
@@ -344,27 +671,85 @@ function scorePair(qLatin: string, qPhon: string, term: IndexedDrugTerm): number
   return Math.min(0.99, Math.max(0, score));
 }
 
-/** Match a spoken medicine name against the ~150-drug catalog using exact, transliterated, fuzzy & phonetic scoring. */
+/**
+ * Match a spoken medicine token against the 10-drug catalog.
+ * - Ordinary Indic words are NEVER fuzzy-matched against Latin drug names.
+ * - Indic tokens only match explicit Indic spellings in the same script (exact or near-exact).
+ * - Latin tokens match exact canonical/aliases, explicit look-alikes (amber ~0.76), or
+ *   strong/close fuzzy matches (score >= 0.70, length >= 5).
+ */
 export function matchDrug(query: string): DrugMatchResult {
-  const raw = normRawKey(stripCaseSuffix(cleanToken(query)));
-  if (!raw) return { best: null, candidates: [] };
+  const cleaned = cleanToken(query);
+  const raw = normRawKey(stripCaseSuffix(cleaned));
+  if (!raw || NON_DRUG_STOP.has(raw)) return { best: null, candidates: [] };
 
-  const exact = EXACT_MAP.get(raw);
-  if (exact) {
-    return { best: { drug: exact, score: 1 }, candidates: [{ drug: exact, score: 1 }] };
+  // 1. Exact phrase match (handles multi-word aliases like "Dolo 650", "Pan 40", "metfor min")
+  const exactPhrase = EXACT_PHRASE_MAP.get(raw);
+  if (exactPhrase) {
+    return { best: { drug: exactPhrase, score: 1 }, candidates: [{ drug: exactPhrase, score: 1 }] };
   }
 
-  const qLatin = normLatin(raw);
-  const exactLatin = qLatin.length >= 4 ? EXACT_MAP.get(qLatin) : undefined;
+  // 2. Indic script path — exact or near-exact against known Indic spellings ONLY (no Latin fuzzy!)
+  if (INDIC_RE.test(raw)) {
+    const compact = normCompactIndic(raw);
+    const exactIndic = EXACT_INDIC_MAP.get(compact);
+    if (exactIndic) {
+      return { best: { drug: exactIndic, score: 1 }, candidates: [{ drug: exactIndic, score: 1 }] };
+    }
+
+    const script = indicScriptOf(compact);
+    if (!script || compact.length < 5) {
+      return { best: null, candidates: [] };
+    }
+
+    let bestEntry: DrugCatalogEntry | null = null;
+    let bestScore = 0;
+    for (const entry of INDIC_INDEX) {
+      if (entry.script !== script) continue;
+      if (entry.compact.length < 5) continue;
+      const dist = levenshtein(compact, entry.compact);
+      const maxLen = Math.max(compact.length, entry.compact.length);
+      const sim = 1 - dist / maxLen;
+      if ((dist <= 1 || sim >= 0.88) && sim > bestScore) {
+        bestScore = Math.max(0.9, sim);
+        bestEntry = entry.drug;
+      }
+    }
+
+    if (bestEntry) {
+      return {
+        best: { drug: bestEntry, score: bestScore },
+        candidates: [{ drug: bestEntry, score: bestScore }],
+      };
+    }
+    return { best: null, candidates: [] };
+  }
+
+  // 3. Latin script path
+  const qLatin = normLatinOnly(raw);
+  if (!qLatin || /^\d+$/.test(qLatin)) return { best: null, candidates: [] };
+
+  const exactLatin = EXACT_LATIN_MAP.get(qLatin);
   if (exactLatin) {
-    return { best: { drug: exactLatin, score: 0.98 }, candidates: [{ drug: exactLatin, score: 0.98 }] };
+    return { best: { drug: exactLatin, score: 1 }, candidates: [{ drug: exactLatin, score: 1 }] };
   }
 
-  const qPhon = phoneticKey(raw);
+  // Explicit Scribe look-alike (e.g. "glyburide", "glibenclamide" → amber suggesting Glimepiride)
+  const lookalike = LOOKALIKE_MAP.get(qLatin);
+  if (lookalike) {
+    const candidate: DrugMatchCandidate = { drug: lookalike, score: 0.76 };
+    return { best: candidate, candidates: [candidate], isLookalike: true };
+  }
+
+  if (qLatin.length < 5) {
+    return { best: null, candidates: [] };
+  }
+
+  const qPhon = phoneticKey(qLatin);
   const bestByDrug = new Map<string, DrugMatchCandidate>();
 
-  for (const term of DRUG_INDEX) {
-    const s = scorePair(qLatin, qPhon, term);
+  for (const term of LATIN_INDEX) {
+    const s = scoreLatinPair(qLatin, qPhon, term);
     const prev = bestByDrug.get(term.drug.name);
     if (!prev || s > prev.score) {
       bestByDrug.set(term.drug.name, { drug: term.drug, score: s });
@@ -377,53 +762,8 @@ export function matchDrug(query: string): DrugMatchResult {
 }
 
 // ============================================================================
-// Multilingual lexicons (Tamil script, Tanglish, Kannada, Hindi, English)
+// Number parsing (English compounds + Tamil / Hindi / Kannada words)
 // ============================================================================
-
-const ENGLISH_NUMBER_WORDS: Record<string, number> = {
-  half: 0.5, '½': 0.5,
-  zero: 0,
-  one: 1, single: 1, once: 1,
-  two: 2, twice: 2, double: 2,
-  three: 3, thrice: 3,
-  four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
-  sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
-  twenty: 20, twentyfive: 25, thirty: 30, forty: 40, fifty: 50,
-  sixty: 60, seventy: 70, eighty: 80, ninety: 90,
-  hundred: 100, thousand: 1000,
-};
-
-const NUMBER_WORDS: Record<string, number> = {
-  ...ENGLISH_NUMBER_WORDS,
-  // Tamil script
-  'அரை': 0.5, 'அர': 0.5,
-  'ஒன்னு': 1, 'ஒன்று': 1, 'ஒரு': 1, 'ஒண்ணு': 1, 'ஓர்': 1,
-  'ஒன்றரை': 1.5, 'ஒண்ணரை': 1.5,
-  'ரெண்டு': 2, 'இரண்டு': 2, 'இரு': 2,
-  'மூணு': 3, 'மூன்று': 3, 'மூனு': 3,
-  'நாலு': 4, 'நான்கு': 4,
-  'அஞ்சு': 5, 'ஐந்து': 5,
-  'ஆறு': 6, 'ஏழு': 7, 'ஏலு': 7, 'எட்டு': 8, 'ஒன்பது': 9, 'பத்து': 10,
-  'பதினாலு': 14, 'பதினைஞ்சு': 15, 'பதினைந்து': 15, 'இருபது': 20, 'முப்பது': 30,
-  // Tanglish
-  arai: 0.5, onnu: 1, ondru: 1, oru: 1, onnarai: 1.5,
-  rendu: 2, irandu: 2, moonu: 3, moondru: 3, munu: 3,
-  naalu: 4, naangu: 4, anju: 5, ainthu: 5, aaru: 6, ezhu: 7, ettu: 8,
-  pathu: 10, paththu: 10, padhinanju: 15, irupathu: 20, muppathu: 30,
-  // Kannada script + roman
-  'ಅರ್ಧ': 0.5, ardha: 0.5,
-  'ಒಂದು': 1, ondu: 1, 'ಒಂದೂವರೆ': 1.5,
-  'ಎರಡು': 2, eradu: 2,
-  'ಮೂರು': 3, mooru: 3, muru: 3,
-  'ನಾಲ್ಕು': 4, naalku: 4,
-  'ಐದು': 5, aidu: 5,
-  'ಆರು': 6, 'ಏಳು': 7, elu: 7, 'ಎಂಟು': 8, 'ಹತ್ತು': 10, hattu: 10,
-  'ಹದಿನೈದು': 15, 'ಮೂವತ್ತು': 30,
-  // Hindi
-  aadha: 0.5, ek: 1, 'एक': 1, do: 2, 'दो': 2, teen: 3, 'तीन': 3,
-  chaar: 4, 'चार': 4, paanch: 5, 'पांच': 5, saat: 7, das: 10, pandrah: 15, tees: 30,
-};
 
 function parseNumberToken(norm: string): { value: number; isDigit: boolean; isEnglishWord: boolean } | null {
   if (/^\d+(?:\.\d+)?$/.test(norm)) {
@@ -439,12 +779,8 @@ function parseNumberToken(norm: string): { value: number; isDigit: boolean; isEn
 /**
  * Parse a spoken English compound number starting at `k` in `slice`, such as:
  *   "five hundred" → 500
- *   "two hundred fifty" / "two fifty" → 250
  *   "six fifty" / "six hundred fifty" → 650
- *   "eight fifty" → 850
- *   "one thousand" → 1000
- *   "twenty five" → 25
- *   "point five" / "zero point five" / "two point five" → 0.5 / 2.5
+ *   "two point five" → 2.5
  */
 function parseCompoundEnglishNumber(
   slice: Tok[],
@@ -454,7 +790,6 @@ function parseCompoundEnglishNumber(
   const t0 = slice[k];
   if (!t0 || t0.suppressed || consumed.has(t0.index)) return null;
 
-  // "point five" → 0.5
   if (t0.norm === 'point' && slice[k + 1] && !slice[k + 1].suppressed && !consumed.has(slice[k + 1].index)) {
     const frac = parseNumberToken(slice[k + 1].norm);
     if (frac && frac.value >= 0 && frac.value < 10) {
@@ -474,7 +809,6 @@ function parseCompoundEnglishNumber(
 
   const peek = (idx: number) => (idx < slice.length && !slice[idx].suppressed && !consumed.has(slice[idx].index) ? slice[idx] : null);
 
-  // "<num> point <digit>" (e.g. "two point five" → 2.5, "twelve point five" → 12.5)
   const p1 = peek(endK + 1);
   const p2 = peek(endK + 2);
   if (p1?.norm === 'point' && p2) {
@@ -484,7 +818,6 @@ function parseCompoundEnglishNumber(
     }
   }
 
-  // "<1..9> hundred [and] [<tens/ones>]" (e.g. "five hundred" = 500, "six hundred fifty" = 650)
   if (val >= 1 && val <= 9 && p1?.norm === 'hundred') {
     val *= 100;
     endK = endK + 1;
@@ -497,7 +830,6 @@ function parseCompoundEnglishNumber(
       if (rNum && rNum.isEnglishWord && rNum.value > 0 && rNum.value < 100) {
         val += rNum.value;
         endK = nextIdx;
-        // e.g. "two hundred twenty five"
         const rem2 = peek(endK + 1);
         if (rNum.value >= 20 && rNum.value % 10 === 0 && rem2) {
           const r2 = parseNumberToken(rem2.norm);
@@ -511,12 +843,10 @@ function parseCompoundEnglishNumber(
     return { value: val, endK, isCompound, isDigit: false, isEnglishWord: true };
   }
 
-  // "<1..9> thousand" (e.g. "one thousand" = 1000)
   if (val >= 1 && val <= 9 && p1?.norm === 'thousand') {
     return { value: val * 1000, endK: endK + 1, isCompound: true, isDigit: false, isEnglishWord: true };
   }
 
-  // Indian clinic shorthand: "six fifty" = 650, "two fifty" = 250, "eight fifty" = 850, "three twenty five" = 325
   if (val >= 1 && val <= 9 && p1) {
     const n1 = parseNumberToken(p1.norm);
     if (n1 && n1.isEnglishWord && n1.value >= 20 && n1.value < 100) {
@@ -535,7 +865,6 @@ function parseCompoundEnglishNumber(
     }
   }
 
-  // "<tens> <ones>" (e.g. "twenty five" = 25, "thirty five" = 35)
   if (val >= 20 && val < 100 && val % 10 === 0 && p1) {
     const n1 = parseNumberToken(p1.norm);
     if (n1 && n1.isEnglishWord && n1.value >= 1 && n1.value <= 9) {
@@ -545,139 +874,6 @@ function parseCompoundEnglishNumber(
 
   return { value: val, endK, isCompound, isDigit: false, isEnglishWord: true };
 }
-
-const TIMING_WORDS: Record<string, Timing> = {
-  // Morning
-  morning: 'morning', am: 'morning', breakfast: 'morning',
-  'காலை': 'morning', 'காலையில': 'morning', 'காலையில்': 'morning', 'காலையிலே': 'morning', 'கால': 'morning', 'மார்னிங்': 'morning',
-  kaalai: 'morning', kaalaiyila: 'morning', kaalaila: 'morning', kalai: 'morning', kalaila: 'morning',
-  'ಬೆಳಿಗ್ಗೆ': 'morning', 'ಬೆಳಗ್ಗೆ': 'morning', beligge: 'morning', belagge: 'morning',
-  subah: 'morning', savere: 'morning',
-  // Afternoon
-  afternoon: 'afternoon', noon: 'afternoon', lunch: 'afternoon',
-  'மதியம்': 'afternoon', 'மதியானம்': 'afternoon', 'மதியத்துல': 'afternoon', 'பகல்': 'afternoon', 'பகல்ல': 'afternoon',
-  madhiyam: 'afternoon', madhiyanam: 'afternoon', mathiyam: 'afternoon', pagal: 'afternoon',
-  'ಮಧ್ಯಾಹ್ನ': 'afternoon', madhyahna: 'afternoon', dopahar: 'afternoon',
-  // Night
-  night: 'night', evening: 'night', bedtime: 'night', dinner: 'night', pm: 'night', hs: 'night', qhs: 'night',
-  'ராத்திரி': 'night', 'ராத்திரியில': 'night', 'ராத்திரில': 'night', 'இரவு': 'night', 'இரவில்': 'night', 'இரவுல': 'night',
-  'நைட்': 'night', 'நைட்டு': 'night', 'நைட்ல': 'night', 'நைட்டுக்கு': 'night', 'சாயங்காலம்': 'night', 'மாலை': 'night',
-  raathiri: 'night', rathiri: 'night', raathri: 'night', iravu: 'night', nightla: 'night',
-  'ರಾತ್ರಿ': 'night', 'ಸಂಜೆ': 'night', ratri: 'night', raatri: 'night', sanje: 'night', raat: 'night',
-};
-
-const DURATION_UNITS: Record<string, number> = {
-  // days
-  day: 1, days: 1,
-  'நாள்': 1, 'நாட்கள்': 1, 'நாளைக்கு': 1, 'நாளுக்கு': 1, 'நாளில்': 1, 'நாத்துல': 1, 'நாளுக்குத்தான்': 1,
-  naal: 1, naatkal: 1, naalaikku: 1,
-  'ದಿನ': 1, 'ದಿನಗಳು': 1, 'ದಿನಕ್ಕೆ': 1, dina: 1, din: 1,
-  // weeks
-  week: 7, weeks: 7, wk: 7, wks: 7,
-  'வாரம்': 7, 'வாரங்கள்': 7, 'வாரத்துக்கு': 7, 'வாரத்துல': 7, 'வாரத்தில்': 7,
-  vaaram: 7, varam: 7, vaarathula: 7,
-  'ವಾರ': 7, 'ವಾರಗಳು': 7, 'ವಾರಕ್ಕೆ': 7, vaara: 7, hafta: 7, hafte: 7,
-  // months
-  month: 30, months: 30,
-  'மாசம்': 30, 'மாதம்': 30, 'மாசத்துக்கு': 30, 'மாதத்துக்கு': 30, 'மாசத்துல': 30, 'மாதத்தில்': 30, 'மாதங்கள்': 30,
-  maasam: 30, masam: 30, maadham: 30, maasathula: 30, maasathukku: 30,
-  'ತಿಂಗಳು': 30, 'ತಿಂಗಳ': 30, 'ತಿಂಗಳಿಗೆ': 30, tingalu: 30, mahina: 30, mahine: 30,
-};
-
-const FREQ_COUNT_UNITS = new Set([
-  'time', 'times', 'வாட்டி', 'தடவை', 'வேளை', 'முறை',
-  'vaati', 'vaatti', 'thadava', 'thadavai', 'velai', 'murai',
-  'ಸಲ', 'ಬಾರಿ', 'sala', 'baari', 'baar',
-]);
-
-const FOOD_NOUNS = new Set([
-  'food', 'meal', 'meals', 'eating', 'eat', 'breakfast', 'lunch', 'dinner',
-  'சாப்பாட்டுக்கு', 'சாப்பாடு', 'சாப்பிடுறதுக்கு', 'சாப்பிடுவதற்கு', 'சாப்பிட்ட', 'சாப்பிட்டதுக்கு', 'வயித்துல', 'வயிற்றில்', 'வயிறு',
-  'saapaattukku', 'saapaatukku', 'saapattukku', 'sapattuku', 'saapitta', 'saapadu', 'vayitla', 'vayithula', 'vayiru',
-  'ಊಟದ', 'ಊಟಕ್ಕೆ', 'ಊಟ', 'ತಿಂಡಿ', 'ಹೊಟ್ಟೆಯಲ್ಲಿ', 'ಹೊಟ್ಟೆ',
-  'ootada', 'ootakke', 'oota', 'tindi', 'hotte',
-  'khane', 'khaana', 'pet',
-]);
-
-const BEFORE_WORDS = new Set([
-  'before', 'empty', 'fasting',
-  'முன்னாடி', 'முன்', 'முன்னால்', 'வெறும்',
-  'munnadi', 'munnaadi', 'mun', 'verum',
-  'ಮೊದಲು', 'ಮುನ್ನ', 'ಖಾಲಿ',
-  'modalu', 'khali', 'pehle', 'khaali',
-]);
-
-const AFTER_WORDS = new Set([
-  'after', 'with',
-  'அப்புறம்', 'அப்பறம்', 'அப்புறமா', 'அப்பறமா', 'பின்னாடி', 'பின்னாடியா', 'பின்', 'பிறகு',
-  'apram', 'aprom', 'appuram', 'pinnadi', 'pinnaadi', 'piragu',
-  'ನಂತರ', 'ಮೇಲೆ', 'ಆಮೇಲೆ',
-  'nantara', 'mele', 'baad',
-]);
-
-const SINGLE_AFTER_FOOD = new Set([
-  'சாப்பிட்டுட்டு', 'சாப்பிட்டவுடன்', 'சாப்பிட்டுவிட்டு', 'saapittu', 'saaptu', 'saappittuttu',
-]);
-
-const NEGATION_WORDS = new Set([
-  'no', 'nope', 'not', 'actually', 'sorry', 'instead',
-  'இல்ல', 'இல்லை', 'வேணாம்', 'வேண்டாம்',
-  'illa', 'illai', 'vendaam', 'venam',
-  'ಅಲ್ಲ', 'ಬೇಡ', 'alla', 'beda',
-  'nahi', 'nahin',
-]);
-
-const TABLET_WORDS = new Set([
-  'tablet', 'tablets', 'tab', 'tabs', 'pill', 'pills', 'capsule', 'capsules', 'cap', 'dose',
-  'மாத்திரை', 'மாத்திரைகள்', 'டேப்லெட்', 'கேப்சூல்',
-  'maathirai', 'mathirai', 'mathrai',
-  'ಮಾತ್ರೆ', 'ಮಾತ್ರೆಗಳು', 'maatre', 'goli',
-]);
-
-const UNIT_WORDS = new Set(['mg', 'mcg', 'ug', 'iu', 'ml', 'gm', 'g']);
-
-const FILLER_WORDS = new Set([
-  'ஆ', 'அ', 'ஆங்', 'உம்', 'ஹ்ம்', 'சரி', 'அம்மா', 'அப்பா', 'இந்த', 'அந்த',
-  'sari', 'amma', 'appa', 'indha', 'andha', 'ok', 'okay', 'um', 'uh', 'er', 'ah', 'so', 'and', 'then', 'for', 'a', 'the',
-  'அதுக்கப்புறம்', 'அதுக்கு', 'அப்புறம்', 'அதாவது', 'எடுத்துக்கணும்', 'எடுத்துக்கோங்க', 'எடுத்துக்க', 'சாப்பிடணும்', 'சாப்பிடுங்க', 'போடுங்க',
-]);
-
-const PREFIX_DESCRIPTORS = new Set([
-  'bp', 'sugar', 'cholesterol', 'thyroid', 'heart', 'pain', 'fever', 'gas', 'acidity', 'allergy', 'cold', 'cough', 'nerve', 'sleep',
-  'சுகர்', 'காய்ச்சல்', 'வலி', 'சளி', 'கேஸ்', 'தைராய்டு',
-  'இந்த', 'அந்த', 'indha', 'andha', 'this', 'that', 'the', 'your', 'unga', 'உங்க', 'ಈ', 'ಆ',
-  ...TABLET_WORDS,
-]);
-
-const FOLLOWUP_CUES = new Set([
-  'review', 'followup', 'follow-up', 'revisit', 'checkup', 'check-up', 'check', 'visit',
-  'வாங்க', 'வரணும்', 'பாக்கலாம்', 'பார்க்கலாம்', 'திரும்ப', 'காட்டுங்க',
-  'vaanga', 'varanum', 'thirumba', 'paarkalam', 'paakalam',
-  'ಬನ್ನಿ', 'ತೋರಿಸಿ', 'banni', 'torisi', 'come', 'back', 'next',
-]);
-
-// Words that must NEVER be mistaken for a fuzzy drug name
-const NON_DRUG_STOP = new Set([
-  ...Object.keys(NUMBER_WORDS),
-  ...Object.keys(TIMING_WORDS),
-  ...Object.keys(DURATION_UNITS),
-  ...FREQ_COUNT_UNITS,
-  ...FOOD_NOUNS,
-  ...BEFORE_WORDS,
-  ...AFTER_WORDS,
-  ...SINGLE_AFTER_FOOD,
-  ...NEGATION_WORDS,
-  ...TABLET_WORDS,
-  ...UNIT_WORDS,
-  ...FILLER_WORDS,
-  ...PREFIX_DESCRIPTORS,
-  ...FOLLOWUP_CUES,
-  'point', 'sir', 'madam', 'or', 'in', 'to', 'of', 'at', 'on', 'take', 'daily', 'regular', 'continue', 'needed', 'when', 'if',
-  'test', 'tests', 'டெஸ்ட்', 'பரிசோதனை', 'ಟೆಸ್ಟ್', 'blood', 'urine', 'lipid', 'profile', 'scan', 'xray', 'x-ray', 'ecg', 'echo', 'hba1c', 'tsh', 'cbc', 'ultrasound', 'fasting', 'creatinine',
-  'od', 'bd', 'bid', 'tds', 'tid', 'sos', 'prn', 'stat',
-  'இருந்தா', 'இருந்தால்', 'irundha', 'irundhal', 'கழிச்சு', 'கழித்து', 'kazhichu', 'ಬಿಟ್ಟು', 'bittu', 'மட்டும்', 'mattum', 'only', 'also', 'plus',
-  'saapidanum', 'saapidungaa', 'saapdunga', 'தகொள்ளி', 'ತಗೊಳ್ಳಿ', 'ತೆಗೆದುಕೊಳ್ಳಿ',
-]);
 
 // ============================================================================
 // Internal token representation
@@ -712,7 +908,7 @@ function buildTokens(rawTokens: string[]): Tok[] {
 }
 
 // ============================================================================
-// Self-correction resolution ("X இல்ல, Y" / "illa" / "no," / "ಅಲ್ಲ")
+// Self-correction resolution ("X இல்ல, Y" / "illa" / "no," / "ಅಲ್ಲ" / "नहीं")
 // ============================================================================
 
 type ModKind = 'duration' | 'timing' | 'food' | 'number' | 'drug' | 'none';
@@ -737,6 +933,10 @@ function classifySliceStart(tokens: Tok[], pos: number, dir: 1 | -1): SpanTag | 
     }
     if (BEFORE_WORDS.has(t0.norm) || AFTER_WORDS.has(t0.norm) || SINGLE_AFTER_FOOD.has(t0.norm)) {
       const prev = tokens[pos - 1];
+      const prev2 = tokens[pos - 2];
+      if (prev && FOOD_LINKERS.has(prev.norm) && prev2 && FOOD_NOUNS.has(prev2.norm)) {
+        return { kind: 'food', start: pos - 2, end: pos };
+      }
       const start = prev && FOOD_NOUNS.has(prev.norm) ? pos - 1 : pos;
       return { kind: 'food', start, end: pos };
     }
@@ -749,13 +949,7 @@ function classifySliceStart(tokens: Tok[], pos: number, dir: 1 | -1): SpanTag | 
     if (TIMING_WORDS[t0.norm]) {
       return { kind: 'timing', start: pos, end: pos };
     }
-    if (UNIT_WORDS.has(t0.norm)) {
-      const prev = tokens[pos - 1];
-      if (prev && parseNumberToken(prev.norm)) {
-        return { kind: 'number', start: pos - 1, end: pos };
-      }
-    }
-    if (TABLET_WORDS.has(t0.norm)) {
+    if (UNIT_WORDS.has(t0.norm) || TABLET_WORDS.has(t0.norm)) {
       const prev = tokens[pos - 1];
       if (prev && parseNumberToken(prev.norm)) {
         return { kind: 'number', start: pos - 1, end: pos };
@@ -766,18 +960,22 @@ function classifySliceStart(tokens: Tok[], pos: number, dir: 1 | -1): SpanTag | 
     }
     if (!NON_DRUG_STOP.has(t0.norm)) {
       const m = matchDrug(t0.clean);
-      if (m.best && m.best.score >= 0.78) {
+      if (m.best && m.best.score >= AMBER_MIN_SCORE) {
         return { kind: 'drug', start: pos, end: pos };
       }
     }
     return null;
   } else {
     const t1 = tokens[pos + 1];
+    const t2 = tokens[pos + 2];
     if (parseNumberToken(t0.norm) && t1 && DURATION_UNITS[t1.norm]) {
       return { kind: 'duration', start: pos, end: pos + 1 };
     }
     if (DURATION_UNITS[t0.norm]) {
       return { kind: 'duration', start: pos, end: pos };
+    }
+    if (FOOD_NOUNS.has(t0.norm) && t1 && FOOD_LINKERS.has(t1.norm) && t2 && (BEFORE_WORDS.has(t2.norm) || AFTER_WORDS.has(t2.norm))) {
+      return { kind: 'food', start: pos, end: pos + 2 };
     }
     if (FOOD_NOUNS.has(t0.norm) && t1 && (BEFORE_WORDS.has(t1.norm) || AFTER_WORDS.has(t1.norm))) {
       return { kind: 'food', start: pos, end: pos + 1 };
@@ -797,7 +995,7 @@ function classifySliceStart(tokens: Tok[], pos: number, dir: 1 | -1): SpanTag | 
     }
     if (!NON_DRUG_STOP.has(t0.norm)) {
       const m = matchDrug(t0.clean);
-      if (m.best && m.best.score >= 0.78) {
+      if (m.best && m.best.score >= AMBER_MIN_SCORE) {
         return { kind: 'drug', start: pos, end: pos };
       }
     }
@@ -856,7 +1054,7 @@ function applySelfCorrections(tokens: Tok[]): Set<number> {
 }
 
 // ============================================================================
-// Drug anchor detection
+// Drug anchor detection (strict: no overcorrection, Lipitor-as-test guard)
 // ============================================================================
 
 interface DrugAnchor {
@@ -868,36 +1066,50 @@ interface DrugAnchor {
   score: number;
 }
 
-function isLikelyUnknownDrug(tokens: Tok[], idx: number): boolean {
-  const t = tokens[idx];
-  if (!t || t.suppressed || !t.norm) return false;
-  if (NON_DRUG_STOP.has(t.norm)) return false;
-  if (parseNumberToken(t.norm)) return false;
-  if (/^\d/.test(t.norm)) return false;
-  if (t.clean.length < 4) return false;
+/**
+ * Detect when Scribe misheard "Lipid test" as "Lipitor":
+ *  - "Lipitor test" / "Lipitor profile" / "Lipitor டெஸ்ட்"
+ *  - "Lipitor next week பண்ணிட்டு வாங்க" (followed by follow-up / test action, with NO strength/timing/dose)
+ */
+function isLipitorAsTest(tokens: Tok[], i: number): boolean {
+  const t = tokens[i];
+  if (!t || t.suppressed || t.norm !== 'lipitor') return false;
 
-  const prev = tokens[idx - 1];
-  const next = tokens[idx + 1];
-  const next2 = tokens[idx + 2];
-
-  if (next && !next.suppressed) {
-    if (/^\d+(?:\.\d+)?(mg|mcg|iu)$/i.test(next.norm)) return true;
-    const nextNum = parseNumberToken(next.norm);
-    if (nextNum?.isDigit && next2 && !next2.suppressed && UNIT_WORDS.has(next2.norm)) return true;
-    if (
-      nextNum &&
-      (nextNum.isDigit || nextNum.isEnglishWord) &&
-      next2 &&
-      !next2.suppressed &&
-      !DURATION_UNITS[next2.norm] &&
-      (TIMING_WORDS[next2.norm] || parseNumberToken(next2.norm) || FOOD_NOUNS.has(next2.norm) || BEFORE_WORDS.has(next2.norm) || AFTER_WORDS.has(next2.norm) || TABLET_WORDS.has(next2.norm))
-    ) {
-      return true;
-    }
+  const nexts: Tok[] = [];
+  for (let k = i + 1; k < tokens.length && nexts.length < 4; k++) {
+    if (!tokens[k].suppressed) nexts.push(tokens[k]);
   }
-  if (prev && !prev.suppressed && TABLET_WORDS.has(prev.norm) && /^[A-Z\u0B80-\u0CFF]/.test(t.clean)) {
+  if (nexts.length === 0) return false;
+
+  const t1 = nexts[0];
+  const t2 = nexts[1];
+
+  // Directly followed by test/profile/check in any supported language
+  if (/^(test|tests|profile|panel|check|டெஸ்ட்|பரிசோதனை|टेस्ट|जांच|जाँच|ಟೆಸ್ಟ್|ಪರೀಕ್ಷೆ)$/i.test(t1.norm)) {
     return true;
   }
+
+  // If followed by a number, unit, timing, or food cue, it is a genuine Lipitor prescription
+  if (
+    parseNumberToken(t1.norm) ||
+    /^\d+(?:\.\d+)?(mg|mcg|iu)$/i.test(t1.norm) ||
+    TIMING_WORDS[t1.norm] ||
+    FOOD_NOUNS.has(t1.norm) ||
+    BEFORE_WORDS.has(t1.norm) ||
+    AFTER_WORDS.has(t1.norm) ||
+    TABLET_WORDS.has(t1.norm)
+  ) {
+    return false;
+  }
+
+  // "Lipitor next week ..." / "Lipitor अगले हफ्ते ..." / "Lipitor பண்ணிட்டு வாங்க"
+  if ((t1.norm === 'next' || t1.norm === 'अगले') && t2 && DURATION_UNITS[t2.norm]) {
+    return true;
+  }
+  if (nexts.some((nt) => TEST_ACTION_VERBS.has(nt.norm))) {
+    return true;
+  }
+
   return false;
 }
 
@@ -906,6 +1118,9 @@ function detectDrugAnchors(tokens: Tok[]): DrugAnchor[] {
 
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i].suppressed || !tokens[i].norm) continue;
+
+    // Never turn "Lipitor test" / "Lipitor next week பண்ணிட்டு வாங்க" into Atorvastatin
+    if (isLipitorAsTest(tokens, i)) continue;
 
     let foundWindow: DrugAnchor | null = null;
     for (const len of [3, 2, 1]) {
@@ -919,9 +1134,8 @@ function detectDrugAnchors(tokens: Tok[]): DrugAnchor[] {
       const rawKey = normRawKey(slice.map((x) => x.norm).join(' '));
 
       if (len > 1) {
-        const exact = EXACT_MAP.get(rawKey);
+        const exact = EXACT_PHRASE_MAP.get(rawKey);
         if (exact) {
-          if (rawKey === 'bp tablet' || rawKey === 'sugar tablet') continue;
           foundWindow = {
             start: i,
             end: i + len - 1,
@@ -937,32 +1151,45 @@ function detectDrugAnchors(tokens: Tok[]): DrugAnchor[] {
 
       const tok = slice[0];
       if (parseNumberToken(tok.norm)) continue;
+
+      // Never treat a token directly before "test" as a medicine (e.g. "sugar test", "lipid test")
+      const nextTok = tokens[i + 1];
+      if (
+        nextTok &&
+        !nextTok.suppressed &&
+        !tok.sentBreakAfter &&
+        !tok.commaAfter &&
+        /^(test|tests|profile|டெஸ்ட்|பரிசோதனை|टेस्ट|जांच|जाँच|ಟೆಸ್ಟ್|ಪರೀಕ್ಷೆ)$/i.test(nextTok.norm)
+      ) {
+        continue;
+      }
+
       const m = matchDrug(tok.clean);
       if (m.best) {
-        const isExact = m.best.score >= 0.98;
-        const isStrongFuzzy = m.best.score >= 0.72 && tok.clean.length >= 5;
-        if (isExact || isStrongFuzzy) {
+        const isIndic = INDIC_RE.test(tok.clean);
+        if (m.best.score >= STRONG_MATCH_SCORE) {
           foundWindow = {
             start: i,
             end: i,
             rawName: tok.clean,
-            matchedName: m.best.score >= 0.8 ? m.best.drug.name : tok.clean,
-            matchedDrug: m.best.score >= 0.65 ? m.best.drug : null,
+            matchedName: m.best.drug.name,
+            matchedDrug: m.best.drug,
             score: m.best.score,
           };
           break;
         }
-      }
-      if (isLikelyUnknownDrug(tokens, i)) {
-        foundWindow = {
-          start: i,
-          end: i,
-          rawName: tok.clean,
-          matchedName: tok.clean,
-          matchedDrug: m.best && m.best.score >= 0.65 ? m.best.drug : null,
-          score: m.best?.score ?? 0,
-        };
-        break;
+        // Amber cards are ONLY for close Latin-script near-misses (0.70 .. < 0.85) or look-alikes
+        if (!isIndic && m.best.score >= AMBER_MIN_SCORE && (m.isLookalike || tok.clean.length >= 5)) {
+          foundWindow = {
+            start: i,
+            end: i,
+            rawName: tok.clean,
+            matchedName: tok.clean,
+            matchedDrug: m.best.drug,
+            score: m.best.score,
+          };
+          break;
+        }
       }
     }
 
@@ -976,36 +1203,64 @@ function detectDrugAnchors(tokens: Tok[]): DrugAnchor[] {
 }
 
 // ============================================================================
-// Tests & follow-up extraction
+// Tests & follow-up extraction (Tamil, Hindi, Kannada, English)
 // ============================================================================
 
 const KNOWN_TESTS: Array<{ label: string; patterns: RegExp[] }> = [
-  { label: 'HbA1c test', patterns: [/\bhba1c\b/i, /\ba1c\b/i, /ஹெச்பிஏ1சி/] },
-  { label: 'fasting sugar test', patterns: [/\bfasting\s+(?:blood\s+)?sugar(?:\s+test)?\b/i] },
-  { label: 'sugar test', patterns: [/\b(?:blood\s+)?sugar\s+test\b/i, /\bppbs\b/i, /\bfbs\b/i, /\brbs\b/i, /சுகர்\s*டெஸ்ட்/, /சர்க்கரை\s*பரிசோதனை/, /ಶುಗರ್\s*ಟೆಸ್ಟ್/] },
-  { label: 'BP check', patterns: [/\bbp\s+(?:check|test)\b/i, /பிபி\s*செக்/] },
-  { label: 'lipid profile', patterns: [/\blipid\s+profile\b/i, /\bcholesterol\s+test\b/i, /கொலஸ்ட்ரால்\s*டெஸ்ட்/] },
-  { label: 'thyroid test', patterns: [/\bthyroid\s+(?:test|profile)\b/i, /\btsh\b/i, /தைராய்டு\s*டெஸ்ட்/] },
-  { label: 'blood test', patterns: [/\bblood\s+test\b/i, /\bcbc\b/i, /ரத்த\s*பரிசோதனை/, /ಬ್ಲಡ್\s*ಟೆಸ್ಟ್/] },
+  { label: 'HbA1c test', patterns: [/\bhba1c\b/i, /\ba1c\b/i, /ஹெச்பிஏ1சி/, /एचबीए1सी/] },
+  { label: 'fasting sugar test', patterns: [/\bfasting\s+(?:blood\s+)?sugar(?:\s+test)?\b/i, /फास्टिंग\s*शुगर/] },
+  {
+    label: 'sugar test',
+    patterns: [
+      /\b(?:blood\s+)?sugar\s+test\b/i,
+      /\bppbs\b/i,
+      /\bfbs\b/i,
+      /\brbs\b/i,
+      /சுகர்\s*டெஸ்ட்/,
+      /சர்க்கரை\s*பரிசோதனை/,
+      /ಶುಗರ್\s*ಟೆಸ್ಟ್/,
+      /शुगर\s*(?:टेस्ट|जांच|जाँच)/,
+      /ब्लड\s*शुगर\s*(?:टेस्ट|जांच|जाँच)?/,
+    ],
+  },
+  { label: 'BP check', patterns: [/\bbp\s+(?:check|test)\b/i, /பிபி\s*செக்/, /बीपी\s*(?:चेक|टेस्ट|जांच|जाँच)/] },
+  {
+    label: 'lipid test',
+    patterns: [
+      /\blipid\s+test\b/i,
+      /\bcholesterol\s+test\b/i,
+      /கொலஸ்ட்ரால்\s*டெஸ்ட்/,
+      /லிப்பிட்\s*டெஸ்ட்/,
+      /लिपिड\s*(?:टेस्ट|जांच|जाँच)/,
+      /कोलेस्ट्रॉल\s*(?:टेस्ट|जांच|जाँच)/,
+      /ಲಿಪಿಡ್\s*ಟೆಸ್ಟ್/,
+    ],
+  },
+  { label: 'lipid profile', patterns: [/\blipid\s+profile\b/i, /लिपिड\s*प्रोफाइल/] },
+  { label: 'thyroid test', patterns: [/\bthyroid\s+(?:test|profile)\b/i, /\btsh\b/i, /தைராய்டு\s*டெஸ்ட்/, /थायराइड\s*(?:टेस्ट|जांच|जाँच)/] },
+  { label: 'blood test', patterns: [/\bblood\s+test\b/i, /\bcbc\b/i, /ரத்த\s*பரிசோதனை/, /ಬ್ಲಡ್\s*ಟೆಸ್ಟ್/, /ब्लड\s*टेस्ट/, /खून\s*(?:की\s*)?(?:जांच|जाँच)/] },
   { label: 'kidney test', patterns: [/\bkidney\s+test\b/i, /\bcreatinine\b/i, /\brft\b/i, /\bkft\b/i] },
   { label: 'liver test', patterns: [/\bliver\s+test\b/i, /\blft\b/i] },
-  { label: 'urine test', patterns: [/\burine\s+test\b/i, /யூரின்\s*டெஸ்ட்/] },
-  { label: 'ECG', patterns: [/\becg\b/i, /ஈசிஜி/] },
+  { label: 'urine test', patterns: [/\burine\s+test\b/i, /யூரின்\s*டெஸ்ட்/, /यूरिन\s*(?:टेस्ट|जांच|जाँच)/, /पेशाब\s*(?:की\s*)?(?:जांच|जाँच)/] },
+  { label: 'ECG', patterns: [/\becg\b/i, /ஈசிஜி/, /ईसीजी/] },
   { label: 'echo', patterns: [/\becho\b/i] },
-  { label: 'X-ray', patterns: [/\bx-?ray\b/i, /எக்ஸ்ரே/] },
+  { label: 'X-ray', patterns: [/\bx-?ray\b/i, /எக்ஸ்ரே/, /एक्स-?रे/] },
   { label: 'ultrasound', patterns: [/\bultrasound\b/i, /\busg\b/i] },
 ];
+
+const TEST_WORD_RE = /^(test|tests|டெஸ்ட்|பரிசோதனை|टेस्ट|जांच|जाँच|ಟೆಸ್ಟ್|ಪರೀಕ್ಷೆ)$/i;
 
 function isTestStartToken(tokens: Tok[], i: number): boolean {
   const t = tokens[i];
   const t1 = tokens[i + 1];
   if (!t || t.suppressed) return false;
+  if (isLipitorAsTest(tokens, i)) return true;
   const two = t1 && !t1.suppressed ? `${t.clean} ${t1.clean}` : t.clean;
   for (const kt of KNOWN_TESTS) {
     if (kt.patterns.some((p) => p.test(t.clean))) return true;
     if (t1 && kt.patterns.some((p) => p.test(two)) && !kt.patterns.some((p) => p.test(t1.clean))) return true;
   }
-  if (t1 && !t1.suppressed && /^(test|டெஸ்ட்|ಟೆಸ್ಟ್)$/i.test(t1.norm) && !NON_DRUG_STOP.has(t.norm)) return true;
+  if (t1 && !t1.suppressed && TEST_WORD_RE.test(t1.norm) && !NON_DRUG_STOP.has(t.norm)) return true;
   return false;
 }
 
@@ -1016,10 +1271,12 @@ function isFollowUpAnchor(tokens: Tok[], i: number): boolean {
   if (!t || t.suppressed) return false;
   if (t.norm === 'review' || t.norm === 'followup' || t.norm === 'follow-up') return true;
   if (t.norm === 'follow' && t1?.norm === 'up') return true;
-  if (t.norm === 'next' && t1 && DURATION_UNITS[t1.norm]) return true;
+  if ((t.norm === 'next' || t.norm === 'अगले') && t1 && DURATION_UNITS[t1.norm]) return true;
   if (t.norm === 'come' && t1?.norm === 'back') return true;
   if (t.norm === 'திரும்ப' && t1?.norm === 'வாங்க') return true;
   if ((t.norm === 'அப்புறம்' || t.norm === 'apram') && t1 && (t1.norm === 'வாங்க' || t1.norm === 'vaanga')) return true;
+  if (t.norm === 'वापस' && t1 && (t1.norm === 'आइए' || t1.norm === 'आना')) return true;
+  if (t.norm === 'बाद' && t1 && (t1.norm === 'आइए' || t1.norm === 'आना' || t1.norm === 'दिखाइए')) return true;
   return false;
 }
 
@@ -1028,15 +1285,15 @@ function extractDurationFromSlice(slice: Tok[]): { days: number; span: SourceSpa
     const t = slice[k];
     if (t.suppressed) continue;
 
-    // "next week" / "next week-க்கு" / "next month"
-    if (t.norm === 'next' && k + 1 < slice.length && !slice[k + 1].suppressed) {
+    // "next week" / "next week-க்கு" / "next month" / "अगले हफ्ते" / "अगले महीने"
+    if ((t.norm === 'next' || t.norm === 'अगले') && k + 1 < slice.length && !slice[k + 1].suppressed) {
       const u = DURATION_UNITS[slice[k + 1].norm];
       if (u) {
         return { days: u, span: [t.index, slice[k + 1].index], consumed: new Set([t.index, slice[k + 1].index]) };
       }
     }
 
-    // "<number> <unit>" (e.g., "ஒரு மாசத்துக்கு", "ஒரு மாசம்", "30 நாள்", "5 days", "ಒಂದು ತಿಂಗಳು")
+    // "<number> <unit>" (e.g., "ஒரு மாசத்துக்கு", "30 நாள்", "5 days", "ಒಂದು ತಿಂಗಳು", "एक महीने")
     const num = parseNumberToken(t.norm);
     if (num !== null) {
       let nextIdx = k + 1;
@@ -1061,7 +1318,7 @@ function extractDurationFromSlice(slice: Tok[]): { days: number; span: SourceSpa
   return null;
 }
 
-function extractFollowUp(slice: Tok[], fullTranscript: string): ParsedFollowUpCard {
+function extractFollowUp(slice: Tok[], allTokens: Tok[], fullTranscript: string): ParsedFollowUpCard {
   const active = slice.filter((t) => !t.suppressed);
   const text = active.map((t) => t.clean).join(' ');
   const tests: string[] = [];
@@ -1078,14 +1335,26 @@ function extractFollowUp(slice: Tok[], fullTranscript: string): ParsedFollowUpCa
     const t = active[i];
     const t1 = active[i + 1];
     const two = t1 ? `${t.clean} ${t1.clean}` : t.clean;
+
+    // Handle Scribe mishearing "Lipid test" as "Lipitor"
+    if (isLipitorAsTest(allTokens, t.index)) {
+      if (!tests.includes('lipid test') && !tests.includes('lipid profile')) {
+        tests.push('lipid test');
+      }
+      const endIdx = t1 && /^(test|tests|profile|டெஸ்ட்|टेस्ट|ಟೆಸ್ಟ್)$/i.test(t1.norm) ? t1.index : t.index;
+      testSpans.push([t.index, endIdx]);
+      if (endIdx !== t.index) i++;
+      continue;
+    }
+
     if (KNOWN_TESTS.some((kt) => kt.patterns.some((p) => p.test(t.clean)))) {
-      const endIdx = t1 && /^(test|டெஸ்ட்|ಟೆಸ್ಟ್|check|profile)$/i.test(t1.norm) ? t1.index : t.index;
+      const endIdx = t1 && /^(test|tests|டெஸ்ட்|ಟೆಸ್ಟ್|टेस्ट|जांच|जाँच|check|profile)$/i.test(t1.norm) ? t1.index : t.index;
       testSpans.push([t.index, endIdx]);
       if (endIdx !== t.index) i++;
     } else if (t1 && KNOWN_TESTS.some((kt) => kt.patterns.some((p) => p.test(two)))) {
       testSpans.push([t.index, t1.index]);
       i++;
-    } else if (t1 && /^(test|டெஸ்ட்|ಟೆಸ್ಟ್)$/i.test(t1.norm) && !NON_DRUG_STOP.has(t.norm)) {
+    } else if (t1 && TEST_WORD_RE.test(t1.norm) && !NON_DRUG_STOP.has(t.norm)) {
       const generic = `${t.clean} test`;
       if (!tests.some((x) => x.toLowerCase() === generic.toLowerCase())) {
         tests.push(generic);
@@ -1100,8 +1369,6 @@ function extractFollowUp(slice: Tok[], fullTranscript: string): ParsedFollowUpCa
   const fieldSpans: FollowUpFieldSpans = {};
 
   if (testSpans.length > 0) {
-    // If a single test was repeated due to speech disfluency ("sugar test... sugar test"),
-    // pick the clean (last) occurrence for audio clip slicing; otherwise span across distinct tests.
     if (tests.length === 1 && testSpans.length > 1) {
       fieldSpans.tests = testSpans[testSpans.length - 1];
     } else {
@@ -1112,7 +1379,6 @@ function extractFollowUp(slice: Tok[], fullTranscript: string): ParsedFollowUpCa
     fieldSpans.followUpInDays = dur.span;
   }
 
-  // Trim leading transition word ("அதுக்கப்புறம்") from sourceSpan when followed directly by tests/review
   let trimmedSlice = slice;
   while (trimmedSlice.length > 1 && trimmedSlice[0].norm === 'அதுக்கப்புறம்') {
     trimmedSlice = trimmedSlice.slice(1);
@@ -1198,7 +1464,7 @@ export function extractMedicineFieldsFromSlice(
     }
   }
 
-  // 2. Duration ("ரெண்டு வாரம்", "ஒரு மாசம்", "ஒரு மாசத்துக்கு", "30 நாள்", "5 days", "ಒಂದು ತಿಂಗಳು")
+  // 2. Duration ("ரெண்டு வாரம்", "ஒரு மாசம்", "30 நாள்", "5 days", "ಒಂದು ತಿಂಗಳು", "एक महीने", "5 दिन", "दो हफ्ते")
   const dur = extractDurationFromSlice(slice.filter((t) => !consumed.has(t.index)));
   if (dur) {
     durationDays = dur.days;
@@ -1206,7 +1472,7 @@ export function extractMedicineFieldsFromSlice(
     dur.consumed.forEach((idx) => consumed.add(idx));
   }
 
-  // 3. Frequency ("OD", "BD", "TDS", "twice a day", "ரெண்டு வாட்டி", "மூணு வாட்டி", "ಎರಡು ಸಲ")
+  // 3. Frequency ("OD", "BD", "TDS", "twice a day", "ரெண்டு வாட்டி", "மூணு வேளை", "दो बार")
   for (let k = 0; k < slice.length; k++) {
     const t = slice[k];
     if (t.suppressed || consumed.has(t.index)) continue;
@@ -1276,7 +1542,7 @@ export function extractMedicineFieldsFromSlice(
     }
   }
 
-  // 4. Explicit timing words
+  // 4. Explicit timing words (Tamil, Hindi, Kannada, English)
   for (const t of slice) {
     if (t.suppressed || consumed.has(t.index)) continue;
     const slot = TIMING_WORDS[t.norm];
@@ -1291,14 +1557,13 @@ export function extractMedicineFieldsFromSlice(
     fieldSpans.timing = [Math.min(...timingIndices), Math.max(...timingIndices)];
   }
 
-  // 5. Food ("சாப்பாட்டுக்கு முன்னாடி/அப்புறம்/பின்னாடி", "சாப்பிட்டுட்டு அப்புறம்", "before/after food", "ಊಟದ ಮೊದಲು/ನಂತರ")
+  // 5. Food (Tamil, Hindi "खाने के बाद" / "खाने से पहले" / "खाली पेट", Kannada "ಊಟದ ನಂತರ", English)
   for (let k = 0; k < slice.length; k++) {
     const t = slice[k];
     if (t.suppressed || consumed.has(t.index)) continue;
     const next = slice[k + 1];
     const prev = slice[k - 1];
 
-    // "சாப்பிட்டுட்டு [அப்புறம்|பிறகு|பின்னாடி]"
     if (SINGLE_AFTER_FOOD.has(t.norm)) {
       food = 'after';
       let endIdx = t.index;
@@ -1319,21 +1584,31 @@ export function extractMedicineFieldsFromSlice(
 
     if (FOOD_NOUNS.has(t.norm)) {
       let look = k + 1;
-      while (look < slice.length && slice[look].suppressed) look++;
+      let skippedLinker = false;
+      while (look < slice.length) {
+        if (slice[look].suppressed) {
+          look++;
+          continue;
+        }
+        if (!skippedLinker && FOOD_LINKERS.has(slice[look].norm)) {
+          skippedLinker = true;
+          look++;
+          continue;
+        }
+        break;
+      }
       const target = slice[look];
       if (target && !consumed.has(target.index)) {
         if (BEFORE_WORDS.has(target.norm)) {
           food = 'before';
           fieldSpans.food = [t.index, target.index];
-          consumed.add(t.index);
-          consumed.add(target.index);
+          for (let j = k; j <= look; j++) consumed.add(slice[j].index);
           continue;
         }
         if (AFTER_WORDS.has(target.norm)) {
           food = 'after';
           fieldSpans.food = [t.index, target.index];
-          consumed.add(t.index);
-          consumed.add(target.index);
+          for (let j = k; j <= look; j++) consumed.add(slice[j].index);
           continue;
         }
       }
@@ -1368,7 +1643,7 @@ export function extractMedicineFieldsFromSlice(
     }
 
     if (
-      (t.norm === 'முன்னாடி' || t.norm === 'munnadi' || t.norm === 'munnaadi') &&
+      (t.norm === 'முன்னாடி' || t.norm === 'munnadi' || t.norm === 'munnaadi' || t.norm === 'पहले' || t.norm === 'pehle') &&
       !(prev && DURATION_UNITS[prev.norm])
     ) {
       food = 'before';
@@ -1425,7 +1700,6 @@ export function extractMedicineFieldsFromSlice(
       const num = parseCompoundEnglishNumber(slice, k, consumed);
       if (num === null) continue;
       const afterNum = slice[num.endK + 1];
-      // Never steal "<num> tablet/மாத்திரை" as strength
       if (afterNum && !afterNum.suppressed && TABLET_WORDS.has(afterNum.norm)) continue;
 
       const matchesCatalogStrength = anchor.matchedDrug?.strengthsMg.includes(num.value) ?? false;
@@ -1469,6 +1743,137 @@ export function extractMedicineFieldsFromSlice(
 }
 
 // ============================================================================
+// Deduplication: merge repeated mentions of the same medicine
+// ============================================================================
+
+function completenessScore(c: ParsedMedicineCard): number {
+  let score = 0;
+  if (c.strengthMg !== null) score += 2;
+  if (c.timing.length > 0) score += 2;
+  if (c.food !== 'any') score += 1;
+  if (c.durationDays !== null) score += 1;
+  if (c.fieldSpans?.dose !== undefined || c.dose !== 1) score += 1;
+  return score;
+}
+
+function mergeTwoCards(a: ParsedMedicineCard, b: ParsedMedicineCard): ParsedMedicineCard {
+  const aScore = completenessScore(a);
+  const bScore = completenessScore(b);
+  const primary = bScore >= aScore ? b : a;
+
+  const strengthMg = b.strengthMg ?? a.strengthMg;
+  const timing = TIMING_ORDER.filter((t) => a.timing.includes(t) || b.timing.includes(t));
+  const food: Food = b.food !== 'any' ? b.food : a.food;
+  const durationDays = b.durationDays ?? a.durationDays;
+
+  const bHasExplicitDose = b.fieldSpans?.dose !== undefined || (b.dose !== 1 && a.dose === 1);
+  const dose = bHasExplicitDose ? b.dose : a.dose;
+
+  const fieldSpans: MedicineFieldSpans = { ...(primary.fieldSpans ?? {}) };
+  if (b.strengthMg !== null && b.fieldSpans?.strengthMg) fieldSpans.strengthMg = b.fieldSpans.strengthMg;
+  else if (a.strengthMg !== null && a.fieldSpans?.strengthMg) fieldSpans.strengthMg = a.fieldSpans.strengthMg;
+
+  if (b.timing.length > 0 && a.timing.length === 0 && b.fieldSpans?.timing) fieldSpans.timing = b.fieldSpans.timing;
+  else if (a.timing.length > 0 && b.timing.length === 0 && a.fieldSpans?.timing) fieldSpans.timing = a.fieldSpans.timing;
+  else if (a.fieldSpans?.timing && b.fieldSpans?.timing) {
+    fieldSpans.timing = [
+      Math.min(a.fieldSpans.timing[0], b.fieldSpans.timing[0]),
+      Math.max(a.fieldSpans.timing[1], b.fieldSpans.timing[1]),
+    ];
+  } else if (b.fieldSpans?.timing ?? a.fieldSpans?.timing) {
+    fieldSpans.timing = b.fieldSpans?.timing ?? a.fieldSpans?.timing;
+  }
+
+  if (b.food !== 'any' && b.fieldSpans?.food) fieldSpans.food = b.fieldSpans.food;
+  else if (a.food !== 'any' && a.fieldSpans?.food) fieldSpans.food = a.fieldSpans.food;
+
+  if (b.durationDays !== null && b.fieldSpans?.durationDays) fieldSpans.durationDays = b.fieldSpans.durationDays;
+  else if (a.durationDays !== null && a.fieldSpans?.durationDays) fieldSpans.durationDays = a.fieldSpans.durationDays;
+
+  if (bHasExplicitDose && b.fieldSpans?.dose) fieldSpans.dose = b.fieldSpans.dose;
+  else if (a.fieldSpans?.dose) fieldSpans.dose = a.fieldSpans.dose;
+
+  // Prefer the complete mention's sourceSpan/sourceText when the other was a bare stutter (e.g. "Amlodipine,")
+  let sourceSpan: SourceSpan | undefined;
+  let sourceText: string;
+  if (aScore === 0 && bScore > 0) {
+    sourceSpan = b.sourceSpan;
+    sourceText = b.sourceText;
+    if (b.fieldSpans?.name) fieldSpans.name = b.fieldSpans.name;
+  } else if (bScore === 0 && aScore > 0) {
+    sourceSpan = a.sourceSpan;
+    sourceText = a.sourceText;
+    if (a.fieldSpans?.name) fieldSpans.name = a.fieldSpans.name;
+  } else {
+    if (a.sourceSpan && b.sourceSpan) {
+      sourceSpan = [Math.min(a.sourceSpan[0], b.sourceSpan[0]), Math.max(a.sourceSpan[1], b.sourceSpan[1])];
+    } else {
+      sourceSpan = b.sourceSpan ?? a.sourceSpan;
+    }
+    sourceText =
+      a.sourceText && b.sourceText && a.sourceText !== b.sourceText
+        ? `${a.sourceText} · ${b.sourceText}`
+        : b.sourceText || a.sourceText;
+  }
+
+  const candidates = [...new Set([...a.candidates, ...b.candidates])].slice(0, 2);
+  const status: CardStatus =
+    a.status === 'red' || b.status === 'red'
+      ? 'red'
+      : a.status === 'amber' && b.status === 'amber'
+        ? 'amber'
+        : a.status === 'confirmed' || b.status === 'confirmed'
+          ? 'confirmed'
+          : 'unconfirmed';
+
+  return {
+    ...primary,
+    id: a.id,
+    name: a.matchScore >= b.matchScore ? a.name : b.name,
+    strengthMg,
+    dose,
+    timing,
+    food,
+    durationDays,
+    sourceText,
+    sourceSpan,
+    fieldSpans: Object.keys(fieldSpans).length > 0 ? fieldSpans : undefined,
+    matchScore: Math.max(a.matchScore, b.matchScore),
+    candidates,
+    status,
+    issues: [...new Set([...a.issues, ...b.issues])],
+  };
+}
+
+/** Merge duplicate medicine cards (same canonical name) keeping the most complete fields. */
+export function dedupePlan<T extends Plan>(plan: T): T {
+  const byKey = new Map<string, ParsedMedicineCard>();
+  const order: string[] = [];
+
+  for (const raw of plan.medicines as ParsedMedicineCard[]) {
+    const key = raw.name.trim().toLowerCase();
+    const existing = byKey.get(key);
+    if (existing) {
+      byKey.set(key, mergeTwoCards(existing, raw));
+    } else {
+      byKey.set(key, raw);
+      order.push(key);
+    }
+  }
+
+  const hadDupes = order.length !== plan.medicines.length;
+  const medicines = order.map((key, idx) => {
+    const card = byKey.get(key)!;
+    return hadDupes ? { ...card, id: `m${idx + 1}` } : card;
+  });
+
+  return {
+    ...plan,
+    medicines,
+  };
+}
+
+// ============================================================================
 // Clause segmentation & main parsePlan
 // ============================================================================
 
@@ -1487,7 +1892,7 @@ function trimLeadingFiller(slice: Tok[], anchorStart: number): Tok[] {
 
 /**
  * Check if a sentence slice contains ONLY filler words + a standalone duration
- * (e.g. "ஆ, ஒரு மாசத்துக்கு." or "ஒரு மாசம்." or "for 30 days."), with no drug or follow-up cue.
+ * (e.g. "ஆ, ஒரு மாசத்துக்கு." or "ஒரு மாசம்." or "एक महीने तक।"), with no drug or follow-up cue.
  */
 function extractSharedDurationSentence(slice: Tok[]): { days: number; span: SourceSpan } | null {
   const active = slice.filter((t) => !t.suppressed && t.norm);
@@ -1502,9 +1907,9 @@ function extractSharedDurationSentence(slice: Tok[]): { days: number; span: Sour
 
 /**
  * Parse a doctor's natural mixed-language transcript into structured cards with word-index sourceSpans.
- * Accepts an optional `words` array (e.g. STT word timestamps) so every `sourceSpan` aligns 1-to-1.
+ * Accepts optional `words` (STT word timestamps) so every `sourceSpan` aligns 1-to-1, and optional `lang` hint.
  */
-export function parsePlan(transcript: string, words?: WordInput[]): ParsedPlan {
+export function parsePlan(transcript: string, words?: WordInput[], _lang?: Lang): ParsedPlan {
   const rawTokens = tokenizeWords(transcript, words);
   if (rawTokens.length === 0) {
     return {
@@ -1526,7 +1931,7 @@ export function parsePlan(transcript: string, words?: WordInput[]): ParsedPlan {
   const anchors = detectDrugAnchors(tokens);
 
   if (anchors.length === 0) {
-    const followUp = extractFollowUp(tokens, transcript);
+    const followUp = extractFollowUp(tokens, tokens, transcript);
     return normalizePlan({
       medicines: [],
       followUp,
@@ -1551,7 +1956,9 @@ export function parsePlan(transcript: string, words?: WordInput[]): ParsedPlan {
             tokens[i].norm === 'follow-up' ||
             tokens[i].norm === 'வாங்க' ||
             tokens[i].norm === 'vaanga' ||
-            tokens[i].norm === 'ಬನ್ನಿ') &&
+            tokens[i].norm === 'ಬನ್ನಿ' ||
+            tokens[i].norm === 'आइए' ||
+            tokens[i].norm === 'दिखाइए') &&
           prev &&
           !prev.sentBreakAfter &&
           !prev.commaAfter &&
@@ -1559,9 +1966,13 @@ export function parsePlan(transcript: string, words?: WordInput[]): ParsedPlan {
         ) {
           start = prev2 && parseNumberToken(prev2.norm) && !prev2.sentBreakAfter ? i - 2 : i - 1;
         } else if (
-          (tokens[i].norm === 'வாங்க' || tokens[i].norm === 'vaanga' || tokens[i].norm === 'ಬನ್ನಿ') &&
+          (tokens[i].norm === 'வாங்க' ||
+            tokens[i].norm === 'vaanga' ||
+            tokens[i].norm === 'ಬನ್ನಿ' ||
+            tokens[i].norm === 'आइए' ||
+            tokens[i].norm === 'दिखाइए') &&
           prev &&
-          (prev.norm === 'கழிச்சு' || prev.norm === 'கழித்து' || prev.norm === 'ಬಿಟ್ಟು' || prev.norm === 'ನಂತರ')
+          (prev.norm === 'கழிச்சு' || prev.norm === 'கழித்து' || prev.norm === 'ಬಿಟ್ಟು' || prev.norm === 'ನಂತರ' || prev.norm === 'बाद')
         ) {
           start = i - 1;
           if (tokens[start - 1] && DURATION_UNITS[tokens[start - 1].norm]) {
@@ -1593,7 +2004,7 @@ export function parsePlan(transcript: string, words?: WordInput[]): ParsedPlan {
     }
   }
 
-  // Check if there is a standalone shared duration sentence between the last medicine's hard period and followUpStart
+  // Standalone shared duration sentence between the last medicine's hard period and followUpStart
   // e.g. "... ஒண்ணு எடுத்துக்கணும். ஆ, ஒரு மாசத்துக்கு. அதுக்கப்புறம் sugar test..."
   let sharedDuration: { days: number; span: SourceSpan } | null = null;
   let medsEnd = followUpStart;
@@ -1642,7 +2053,7 @@ export function parsePlan(transcript: string, words?: WordInput[]): ParsedPlan {
   boundaries.push(medsEnd);
 
   // Build MedicineCard for each anchor
-  const medicines: ParsedMedicineCard[] = anchors.map((anchor, idx) => {
+  const rawMedicines: ParsedMedicineCard[] = anchors.map((anchor, idx) => {
     const rawSlice = tokens.slice(boundaries[idx], boundaries[idx + 1]);
     const slice = trimLeadingFiller(rawSlice, anchor.start);
     const effectiveSlice = slice.length > 0 ? slice : rawSlice;
@@ -1680,31 +2091,66 @@ export function parsePlan(transcript: string, words?: WordInput[]): ParsedPlan {
   });
 
   const followUpSlice = followUpStart < tokens.length ? tokens.slice(followUpStart) : [];
-  const followUp = extractFollowUp(followUpSlice, transcript);
+  const followUp = extractFollowUp(followUpSlice, tokens, transcript);
 
-  return normalizePlan({
-    medicines,
+  // Normalize + dedupe first, then propagate a single trailing duration ("... 1 month.")
+  // when earlier medicines had no explicit duration of their own.
+  const normalized = normalizePlan({
+    medicines: rawMedicines,
     followUp,
     tokens: rawTokens,
   });
+
+  if (normalized.medicines.length >= 2) {
+    const last = normalized.medicines[normalized.medicines.length - 1];
+    const earlierAllNull = normalized.medicines.slice(0, -1).every((m) => m.durationDays === null);
+    if (last.durationDays !== null && earlierAllNull) {
+      for (let i = 0; i < normalized.medicines.length - 1; i++) {
+        normalized.medicines[i] = {
+          ...normalized.medicines[i],
+          durationDays: last.durationDays,
+          fieldSpans: {
+            ...(normalized.medicines[i].fieldSpans ?? {}),
+            ...(last.fieldSpans?.durationDays ? { durationDays: last.fieldSpans.durationDays } : {}),
+          },
+        };
+      }
+    }
+  }
+
+  return normalized;
 }
 
 // ============================================================================
-// normalizePlan: fuzzy + phonetic drug matching + safety/range validation
+// normalizePlan: canonicalize, dedupe, and validate safety/dose ranges
 // ============================================================================
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * Match medicine names against the ~150-drug catalog and compute matchScore, candidates, status, and issues.
+ * Normalize medicine names against the 10-drug catalog, merge duplicates, and compute
+ * matchScore, candidates, status (unconfirmed / amber / red), and safety issues.
  * Rules:
- *  - Fuzzy + phonetic match score < 0.8 → status 'amber' with top-2 candidate drug names.
+ *  - Score >= 0.85 → canonical name from the 10 drugs.
+ *  - Score < 0.85 (including look-alikes like "glyburide") → status 'amber' with candidates from the 10.
  *  - Out-of-range dose or daily mg above maxDailyMg → status 'red' with clear safety issue.
  * Preserves any `sourceSpan`, `fieldSpans`, and `tokens` attached by the rule parser or LLM path.
  */
 export function normalizePlan<T extends Plan>(plan: T): T {
-  const medicines = plan.medicines.map((rawCard) => {
-    const card = rawCard as ParsedMedicineCard;
+  // Pass 1: resolve canonical names so aliases ("Amlong" + "Amlodipine") dedupe cleanly
+  const resolvedMedicines = (plan.medicines as ParsedMedicineCard[]).map((card) => {
+    const match = matchDrug(card.name);
+    const best = match.best;
+    const score = best ? round2(best.score) : 0;
+    const name = best && score >= STRONG_MATCH_SCORE ? best.drug.name : card.name.trim() || 'Unknown';
+    return { ...card, name, matchScore: score };
+  });
+
+  // Pass 2: merge duplicate mentions of the same drug before computing daily totals
+  const deduped = dedupePlan({ ...plan, medicines: resolvedMedicines });
+
+  // Pass 3: compute final matchScore, candidates, status, and safety issues
+  const medicines = (deduped.medicines as ParsedMedicineCard[]).map((card) => {
     const match = matchDrug(card.name);
     const best = match.best;
     const score = best ? round2(best.score) : 0;
@@ -1714,19 +2160,23 @@ export function normalizePlan<T extends Plan>(plan: T): T {
     let name = card.name.trim() || 'Unknown';
     let candidates: string[] = [];
 
-    const matchedDrug: DrugEntry | null = best && best.score >= 0.65 ? best.drug : null;
+    const matchedDrug: DrugEntry | null = best && score >= AMBER_MIN_SCORE ? best.drug : null;
 
-    if (best && score >= 0.8) {
+    if (best && score >= STRONG_MATCH_SCORE) {
       name = best.drug.name;
     } else {
-      candidates = match.candidates
-        .filter((c) => c.score >= 0.2)
-        .slice(0, 2)
-        .map((c) => c.drug.name);
-      if (candidates.length < 2) {
-        for (const c of match.candidates) {
-          if (!candidates.includes(c.drug.name)) candidates.push(c.drug.name);
-          if (candidates.length === 2) break;
+      if (match.isLookalike && best) {
+        candidates = [best.drug.name];
+      } else {
+        candidates = match.candidates
+          .filter((c) => c.score >= 0.35)
+          .slice(0, 2)
+          .map((c) => c.drug.name);
+        if (candidates.length === 0 && match.candidates.length > 0) {
+          candidates = match.candidates
+            .filter((c) => c.score >= 0.2)
+            .slice(0, 2)
+            .map((c) => c.drug.name);
         }
       }
       status = 'amber';
@@ -1812,7 +2262,7 @@ export function normalizePlan<T extends Plan>(plan: T): T {
   };
 
   return {
-    ...plan,
+    ...deduped,
     medicines,
     followUp,
   };

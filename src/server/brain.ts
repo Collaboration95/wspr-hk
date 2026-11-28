@@ -1,18 +1,24 @@
-// Express Router for Sollu's brain endpoints (mounted at /api by the voice/server agent):
-//   POST /parse    { transcript, words? }   → ParsedPlan & { provider: 'rules' | 'openai' }
-//   POST /classify { words, dose? }         → RichFollowUpResult & { provider: 'rules' | 'openai' }
-//   POST /answer   { question, plan }       → RichPatientAnswer & { provider: 'rules' | 'openai' }
+// Express Router for Sollu's brain endpoints (mounted at /api):
+//   POST /parse    { transcript, text?, words?, lang? } → ParsedPlan & { provider: 'rules' | 'openai' }
+//   POST /classify { words, dose?, lang? }              → RichFollowUpResult & { provider: 'rules' | 'openai' }
+//   POST /answer   { question, q?, plan, lang? }        → RichPatientAnswer & { provider: 'rules' | 'openai' }
 //
-// Default path is RULE-BASED (no keys needed, deterministic, instant).
-// OpenAI Structured Outputs runs ONLY when explicitly enabled via `BRAIN=openai` AND `OPENAI_API_KEY` is set,
-// using `OPENAI_MODEL` (default 'gpt-5-mini'), and falls back cleanly to rules on any error.
+// Mode resolution:
+//   - BRAIN=rules → always use rule-based parser/classifier (even if OPENAI_API_KEY is set).
+//   - BRAIN unset / auto / openai → use OpenAI Structured Outputs when OPENAI_API_KEY is set,
+//     else rule-based.
+//   - Any OpenAI error or timeout (10 s) falls back cleanly to rules.
+//   - OpenAI parse results ALWAYS pass through normalizePlan + dedupePlan, preserving sourceSpan/fieldSpans.
 // Plain fetch only; zero extra dependencies; never logs keys.
 
 import express, { Router, type Request, type Response } from 'express';
 import { answerQuestion, isEmergencyText, type AnswerField, type RichPatientAnswer } from '../shared/answers';
+import { CANONICAL_DRUG_NAMES } from '../shared/drugs';
 import { classifyFollowUp, type RichFollowUpResult } from '../shared/followup';
 import {
+  dedupePlan,
   findSpanForSubstring,
+  isStopWord,
   normalizePlan,
   parsePlan,
   tokenizeWords,
@@ -23,18 +29,19 @@ import {
   type SourceSpan,
   type WordInput,
 } from '../shared/parser';
-import type { DoseEvent, Food, Plan, Timing } from '../shared/types';
+import type { DoseEvent, Food, Lang, Plan, Timing } from '../shared/types';
 import { env } from './env';
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 const DEFAULT_MODEL = 'gpt-5-mini';
+const DEFAULT_TIMEOUT_MS = 10_000;
 
 export interface BrainOptions {
   /** Override fetch for unit tests (defaults to global fetch). */
   fetchImpl?: typeof fetch;
   /** Override environment lookup for unit tests (defaults to process.env via env()). */
   getEnv?: (key: string) => string | undefined;
-  /** Request timeout in ms (default 25000). */
+  /** Request timeout in ms (default 10000). */
   timeoutMs?: number;
 }
 
@@ -42,10 +49,21 @@ function resolveEnv(opts?: BrainOptions) {
   return opts?.getEnv ?? env;
 }
 
-/** True only when BRAIN=openai is explicitly enabled AND OPENAI_API_KEY is configured. */
+function parseLangParam(v: unknown): Lang | undefined {
+  if (v === 'ta' || v === 'hi' || v === 'kn' || v === 'en') return v;
+  return undefined;
+}
+
+/**
+ * True when OpenAI structured outputs should be used:
+ *   - BRAIN=rules forces rules even if OPENAI_API_KEY is set.
+ *   - BRAIN unset / 'auto' / 'openai' uses OpenAI whenever OPENAI_API_KEY is set, else rules.
+ */
 export function isOpenAiBrainEnabled(opts?: BrainOptions): boolean {
   const get = resolveEnv(opts);
-  return get('BRAIN')?.toLowerCase() === 'openai' && Boolean(get('OPENAI_API_KEY'));
+  const mode = get('BRAIN')?.toLowerCase();
+  if (mode === 'rules') return false;
+  return Boolean(get('OPENAI_API_KEY'));
 }
 
 // ============================================================================
@@ -62,6 +80,8 @@ const SPAN_SCHEMA = {
   ],
 };
 
+export const MEDICINE_NAME_ENUM = [...CANONICAL_DRUG_NAMES, 'unknown'] as const;
+
 export const PARSE_JSON_SCHEMA = {
   name: 'sollu_plan',
   strict: true,
@@ -75,9 +95,21 @@ export const PARSE_JSON_SCHEMA = {
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['name', 'strengthMg', 'dose', 'timing', 'food', 'durationDays', 'sourceText', 'sourceSpan', 'fieldSpans'],
+          required: [
+            'name',
+            'heardName',
+            'strengthMg',
+            'dose',
+            'timing',
+            'food',
+            'durationDays',
+            'sourceText',
+            'sourceSpan',
+            'fieldSpans',
+          ],
           properties: {
-            name: { type: 'string' },
+            name: { type: 'string', enum: [...MEDICINE_NAME_ENUM] },
+            heardName: { type: ['string', 'null'] },
             strengthMg: { type: ['number', 'null'] },
             dose: { type: 'number' },
             timing: {
@@ -172,7 +204,7 @@ export const ANSWER_JSON_SCHEMA = {
 } as const;
 
 // ============================================================================
-// Low-level OpenAI Structured Outputs call (plain fetch, no key logging)
+// Low-level OpenAI Structured Outputs call (plain fetch, 10s timeout, no key logging)
 // ============================================================================
 
 async function callOpenAiStructured<T>(
@@ -188,7 +220,7 @@ async function callOpenAiStructured<T>(
 
   const model = get('OPENAI_MODEL') ?? DEFAULT_MODEL;
   const fetchFn = opts?.fetchImpl ?? fetch;
-  const timeoutMs = opts?.timeoutMs ?? 25_000;
+  const timeoutMs = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   const baseBody = {
     model,
@@ -266,35 +298,54 @@ function str(v: unknown, fallback = ''): string {
 }
 
 // ============================================================================
-// 1. Parse (default rules; OpenAI only when BRAIN=openai + OPENAI_API_KEY)
+// 1. Parse (auto OpenAI if OPENAI_API_KEY and BRAIN !== 'rules', else rules)
 // ============================================================================
 
-const PARSE_SYSTEM = `You extract a structured outpatient prescription from a doctor speaking naturally in Tamil script + English (or Tanglish, or Kannada + English).
-Rules:
-- Respect self-corrections ("X இல்ல, Y", "X illa, Y", "X no, Y", "X ಅಲ್ಲ, Y"): keep ONLY Y.
-- Handle spoken English numbers ("five" = 5, "five hundred" = 500), Tamil numbers (ஒன்னு/ஒண்ணு/ஒரு = 1, ரெண்டு = 2, மூணு = 3), Kannada numbers (ಒಂದು = 1, ಎರಡು = 2).
-- "சாப்பிட்டுட்டு அப்புறம்" / "சாப்பாட்டுக்கு அப்புறம்" / "ಊಟದ ನಂತರ" = "after"; "சாப்பாட்டுக்கு முன்னாடி" / "ಊಟದ ಮೊದಲು" = "before".
-- A standalone trailing duration sentence (e.g. "ஆ, ஒரு மாசத்துக்கு.") applies to medicines whose duration wasn't already specified.
-- Do NOT invent medicines or silently fix out-of-range doses; report what was said so the safety checker flags it.
+const PARSE_SYSTEM = `You extract a structured outpatient prescription from an Indian doctor speaking naturally in Tamil + English, Hindi + English, or Kannada + English.
+
+CRITICAL RULES:
+- ONLY extract medicines the doctor explicitly prescribes. Ignore ordinary conversational words, greetings, fillers, questions, and lifestyle advice (e.g. நீங்க, பாருங்க, பார்த்தேன், சரி, அம்மா, ठीक है, शर्मा जी, ಸರಿ, ಸರ್, drink water, sleep well). If no medicine is prescribed, return medicines: [].
+- Allowed canonical medicine names (use these exact spellings):
+  Paracetamol (brands: Dolo, Crocin, Calpol; Indic: பாராசிட்டமால், पैरासिटामोल, ಪ್ಯಾರಸಿಟಮಾಲ್)
+  Amlodipine (brands: Amlong, Stamlo; Indic: அம்லோடிபின், एम्लोडिपिन, ಅಮ್ಲೋಡಿಪಿನ್)
+  Metformin (brands: Glycomet; Indic: மெட்ஃபார்மின், मेटफॉर्मिन, ಮೆಟ್ಫಾರ್ಮಿನ್)
+  Telmisartan (brands: Telma; Indic: டெல்மிசார்டன், टेल्मीसार्टन, ಟೆಲ್ಮಿಸಾರ್ಟನ್)
+  Atorvastatin (brands: Lipitor, Atorva; Indic: அடோர்வாஸ்டாடின், एटोरवास्टेटिन, ಅಟೋರ್ವಾಸ್ಟಾಟಿನ್)
+  Pantoprazole (brands: Pan, Pantocid; Indic: பான்டோப்ரஸோல், पैंटोप्राजोल, ಪ್ಯಾಂಟೊಪ್ರಜೋಲ್)
+  Cetirizine (brands: Okacet, Cetzine; Indic: செட்டிரிசின், सिटिरीज़िन, ಸೆಟಿರಿಜಿನ್)
+  Azithromycin (brands: Azee, Azithral; Indic: அசித்ரோமைசின், एज़िथ्रोमाइसिन, ಅಜಿತ್ರೊಮೈಸಿನ್)
+  Amoxicillin (brands: Mox; Indic: அமாக்சிசிலின், एमोक्सिसिलिन, ಅಮೋಕ್ಸಿಸಿಲಿನ್)
+  Glimepiride (brands: Amaryl; Indic: கிளிமிபிரைட், ग्लिमेपिराइड, ಗ್ಲಿಮೆಪಿರೈಡ್)
+- If the doctor clearly prescribes an unclear/misheard medicine or look-alike (e.g. "glyburide" or "glibenclamide" instead of Glimepiride), set name="unknown" and heardName to the exact heard drug word; otherwise set heardName=null.
+- "Lipid test" (even if STT transcribed it as "Lipitor" right before "test" or "next week") is a test in followUp.tests ("lipid test"), NOT Atorvastatin.
+- Merge repeated mentions of the same medicine into ONE entry keeping the most complete fields.
+- Respect self-corrections ("X இல்ல, Y", "X no, Y", "X ಅಲ್ಲ, Y", "X नहीं, Y"): keep ONLY Y.
+- Numbers: English words ("five"=5, "five hundred"=500, "six fifty"=650), Tamil (ஒன்னு/ஒண்ணு/ஒரு=1, ரெண்டு=2, மூணு=3), Hindi (एक=1, दो=2, तीन=3), Kannada (ಒಂದು=1, ಎರಡು=2, ಮೂರು=3).
+- Timings: morning = காலை/காலையில/காலைல/सुबह/ಬೆಳಿಗ್ಗೆ; afternoon = மதியம்/दोपहर/ಮಧ್ಯಾಹ್ನ; night = night/ராத்திரி/இரவு/रात/शाम/ರಾತ್ರಿ.
+- Food: after = சாப்பிட்டுட்டு அப்புறம்/சாப்பாட்டுக்கு அப்புறம்/खाने के बाद/ಊಟದ ನಂತರ; before = சாப்பாட்டுக்கு முன்னாடி/வெறும் வயித்துல/खाने से पहले/खाली पेट/ಊಟದ ಮೊದಲು.
+- Durations: day/நாள்/दिन/ದಿನ = 1; week/வாரம்/हफ्ता/हफ्ते/ವಾರ = 7; month/மாசம்/महीना/महीने/ತಿಂಗಳು = 30. A single trailing duration (e.g. "ஒரு மாசத்துக்கு", "एक महीने तक", "ಒಂದು ತಿಂಗಳು") applies to earlier medicines that had no explicit duration.
+- Do NOT silently fix out-of-range doses; report what was said so the safety checker flags it.
 - Return inclusive [startWordIndex, endWordIndex] spans over the provided 0-based indexed word list.`;
 
 export async function parseWithFallback(
   transcript: string,
   words?: WordInput[],
   opts?: BrainOptions,
+  lang?: Lang,
 ): Promise<ParsedPlan & { provider: 'rules' | 'openai' }> {
   const tokens = tokenizeWords(transcript, words);
   const maxIdx = tokens.length - 1;
 
   if (!isOpenAiBrainEnabled(opts)) {
-    return { ...parsePlan(transcript, words), provider: 'rules' };
+    return { ...parsePlan(transcript, words, lang), provider: 'rules' };
   }
 
   try {
     const indexedWords = tokens.map((t, i) => `${i}: ${t}`).join('\n');
+    const langLine = lang ? `Language hint: ${lang}\n` : '';
     const raw = await callOpenAiStructured<any>(
       PARSE_SYSTEM,
-      `Transcript:\n${transcript}\n\nIndexed words (0-based):\n${indexedWords}`,
+      `${langLine}Transcript:\n${transcript}\n\nIndexed words (0-based):\n${indexedWords}`,
       PARSE_JSON_SCHEMA,
       4000,
       opts,
@@ -302,7 +353,19 @@ export async function parseWithFallback(
 
     if (!raw || !Array.isArray(raw.medicines)) throw new Error('missing medicines array');
 
-    const medicines: ParsedMedicineCard[] = raw.medicines.map((m: any, i: number) => {
+    const medicines: ParsedMedicineCard[] = [];
+    for (const m of raw.medicines) {
+      const rawName = str(m?.name).trim();
+      const heardName = str(m?.heardName).trim();
+      let resolvedName: string;
+      if (rawName === 'unknown') {
+        if (!heardName || isStopWord(heardName)) continue;
+        resolvedName = heardName;
+      } else {
+        if (!rawName || isStopWord(rawName)) continue;
+        resolvedName = rawName;
+      }
+
       const timing = (Array.isArray(m?.timing) ? m.timing : []).filter((t: unknown): t is Timing =>
         TIMINGS.includes(t as Timing),
       );
@@ -325,9 +388,9 @@ export async function parseWithFallback(
       if (fSpan) fieldSpans.food = fSpan;
       if (durSpan) fieldSpans.durationDays = durSpan;
 
-      return {
-        id: `m${i + 1}`,
-        name: str(m?.name, 'Unknown'),
+      medicines.push({
+        id: `m${medicines.length + 1}`,
+        name: resolvedName,
         strengthMg: numOrNull(m?.strengthMg),
         dose: numOrNull(m?.dose) ?? 1,
         timing: [...new Set<Timing>(timing)],
@@ -338,10 +401,10 @@ export async function parseWithFallback(
         fieldSpans: Object.keys(fieldSpans).length > 0 ? fieldSpans : undefined,
         matchScore: 0,
         candidates: [],
-        status: 'unconfirmed',
+        status: rawName === 'unknown' ? 'amber' : 'unconfirmed',
         issues: [],
-      };
-    });
+      });
+    }
 
     const fRaw = raw.followUp ?? {};
     const fSourceText = str(fRaw.sourceText, transcript);
@@ -367,26 +430,26 @@ export async function parseWithFallback(
       tokens,
     };
 
-    return { ...normalizePlan(coerced), provider: 'openai' };
+    return { ...dedupePlan(normalizePlan(coerced)), provider: 'openai' };
   } catch (e) {
     console.warn(`[brain/parse] openai fallback to rules: ${(e as Error).message}`);
-    return { ...parsePlan(transcript, words), provider: 'rules' };
+    return { ...parsePlan(transcript, words, lang), provider: 'rules' };
   }
 }
 
 // ============================================================================
-// 2. Classify follow-up reply (default rules; OpenAI only when BRAIN=openai)
+// 2. Classify follow-up reply (auto OpenAI if enabled, else rules; 108 always instant)
 // ============================================================================
 
-const CLASSIFY_SYSTEM = `You classify an elderly Tamil or Kannada patient's spoken reply to a medicine reminder.
+const CLASSIFY_SYSTEM = `You classify an Indian patient's spoken reply (Tamil, Hindi, Kannada, or English) to a medicine reminder.
 Intents:
-- "taken": took the tablet with NO symptom/problem.
-- "not_yet": will take later.
-- "skipped": missed / forgot / ran out.
-- "problem": ANY symptom, dizziness (தல/தலை சுத்துது), vomiting (வாந்தி), chest pain (நெஞ்சு வலி), fainting (மயக்கம்), feeling unwell — even if they ALSO took the tablet!
+- "taken": took the tablet with NO symptom/problem (e.g. சாப்டேன், சாப்பிட்டேன், ले ली, खा ली, ತಗೊಂಡೆ).
+- "not_yet": will take later (e.g. அப்புறம், बाद में, ಆಮೇಲೆ).
+- "skipped": missed / forgot / ran out (e.g. மறந்துட்டேன், भूल गई, ಮರೆತುಹೋಯಿತು).
+- "problem": ANY symptom, dizziness (தலை சுத்துது, चक्कर आ रहा है, ತಲೆ ಸುತ್ತುತ್ತೆ), vomiting (வாந்தி, उल्टी, ವಾಂತಿ), chest pain (நெஞ்சு வலி, सीने में दर्द, ಎದೆ ನೋವು), breathing trouble (மூச்சு, सांस फूलना), fainting (மயக்கம், बेहोश) — even if they ALSO took the tablet!
   When they took the tablet AND have a symptom, set intent="problem", tookDose=true, hasProblem=true, escalate=true.
 - "unclear": cannot tell.
-"reply" must be one short, warm Tamil-script sentence ("நன்றி அம்மா 🙏" / "Dr. Priya-க்கு சொல்லிட்டோம்."). For emergencies (chest pain, breathing trouble, fainting), set severity="emergency" and tell them to call 108. Never give medical advice.`;
+"reply" must be one short, warm sentence in the patient's own script (Tamil, Hindi, or Kannada). For emergencies (chest pain, breathing trouble, fainting/unconsciousness), set severity="emergency" and tell them to call 108. Never give medical advice.`;
 
 const VALID_INTENTS = new Set(['taken', 'not_yet', 'skipped', 'problem', 'unclear']);
 
@@ -394,8 +457,9 @@ export async function classifyWithFallback(
   words: string,
   dose?: Partial<DoseEvent>,
   opts?: BrainOptions,
+  lang?: Lang,
 ): Promise<RichFollowUpResult & { provider: 'rules' | 'openai' }> {
-  const ruleResult = classifyFollowUp(words, dose);
+  const ruleResult = classifyFollowUp(words, dose, lang);
 
   // Safety-first: emergencies always return immediately via rules without network latency
   if (ruleResult.emergency || !isOpenAiBrainEnabled(opts)) {
@@ -403,7 +467,8 @@ export async function classifyWithFallback(
   }
 
   try {
-    const ctx = `Reminder: ${dose?.medicineName ?? 'tablet'} (${dose?.timing ?? 'scheduled'}).\nPatient reply:\n${words}`;
+    const langLine = lang ? `Language: ${lang}\n` : '';
+    const ctx = `${langLine}Reminder: ${dose?.medicineName ?? 'tablet'} (${dose?.timing ?? 'scheduled'}).\nPatient reply:\n${words}`;
     const raw = await callOpenAiStructured<any>(CLASSIFY_SYSTEM, ctx, CLASSIFY_JSON_SCHEMA, 1200, opts);
 
     if (!raw || !VALID_INTENTS.has(raw.intent)) throw new Error('invalid intent');
@@ -443,24 +508,25 @@ export async function classifyWithFallback(
 }
 
 // ============================================================================
-// 3. Patient Q&A (default rules; OpenAI only when BRAIN=openai; confirmed-only!)
+// 3. Patient Q&A (confirmed-only; auto OpenAI if enabled, else rules)
 // ============================================================================
 
-const ANSWER_SYSTEM = `You answer a patient's question strictly from the CONFIRMED prescription cards provided.
+const ANSWER_SYSTEM = `You answer a patient's question strictly from the CONFIRMED prescription cards provided (Tamil, Hindi, Kannada, or English).
 Rules:
 - NEVER invent medical advice, never extrapolate beyond the confirmed fields.
-- If the question is about chest pain, breathing trouble, fainting/unconsciousness: kind="emergency", mention 108.
-- If the question asks about side effects, stopping/changing doses, unlisted medicines, or missing fields: kind="refer", tell them "Clinic-க்கு call பண்ணுங்க".
-- If answered by a confirmed card, set kind="answer", cardId to that card's exact id, field to the matching field, and reply in short warm Tamil script (or Kannada if asked in Kannada).`;
+- If the question mentions chest pain (நெஞ்சு வலி / सीने में दर्द / ಎದೆ ನೋವು), breathing trouble (மூச்சு / सांस फूलना), or fainting/unconsciousness (மயக்கம் / बेहोश): kind="emergency", mention 108.
+- If the question asks about side effects, stopping/changing doses, unlisted medicines, or missing fields: kind="refer", tell them to call the clinic.
+- If answered by a confirmed card, set kind="answer", cardId to that card's exact id, field to the matching field, and reply in short warm Tamil, Hindi, or Kannada matching the question's language.`;
 
 export async function answerWithFallback(
   question: string,
   plan: Plan,
   opts?: BrainOptions,
+  lang?: Lang,
 ): Promise<RichPatientAnswer & { provider: 'rules' | 'openai' }> {
-  const ruleAnswer = answerQuestion(question, plan);
+  const ruleAnswer = answerQuestion(question, plan, lang);
 
-  // Emergencies and default rules path never call the LLM
+  // Emergencies and rule-only mode never call the LLM
   if (isEmergencyText(question) || ruleAnswer.kind === 'emergency' || !isOpenAiBrainEnabled(opts)) {
     return { ...ruleAnswer, provider: 'rules' };
   }
@@ -490,9 +556,10 @@ export async function answerWithFallback(
         : null,
     };
 
+    const langLine = lang ? `Language: ${lang}\n` : '';
     const raw = await callOpenAiStructured<any>(
       ANSWER_SYSTEM,
-      `Confirmed plan:\n${JSON.stringify(safeContext)}\n\nPatient question:\n${question}`,
+      `${langLine}Confirmed plan:\n${JSON.stringify(safeContext)}\n\nPatient question:\n${question}`,
       ANSWER_JSON_SCHEMA,
       1200,
       opts,
@@ -505,7 +572,7 @@ export async function answerWithFallback(
     if (raw.kind === 'emergency') {
       return {
         kind: 'emergency',
-        reply: str(raw.reply, 'இது அவசர நிலை! உடனே hospital-க்கு போங்க · 108-க்கு call பண்ணுங்க.'),
+        reply: str(raw.reply, ruleAnswer.reply || '108'),
         emergencyNumber: '108',
         callClinic: true,
         provider: 'openai',
@@ -595,56 +662,80 @@ export function createBrainRouter(opts?: BrainOptions): Router {
   const router = Router();
   router.use(express.json({ limit: '1mb' }));
 
-  /** POST /parse { transcript, words? } → ParsedPlan & { provider } */
-  router.post('/parse', safe(async (req: Request, res: Response) => {
-    const transcript = typeof req.body?.transcript === 'string' ? req.body.transcript.trim().slice(0, MAX_TEXT) : '';
-    const words = Array.isArray(req.body?.words)
-      ? (req.body.words as unknown[])
-          .filter(
-            (w): w is WordInput =>
-              typeof w === 'string' || (!!w && typeof w === 'object' && typeof (w as { text?: unknown }).text === 'string'),
-          )
-          .slice(0, MAX_WORDS)
-      : undefined;
-    if (!transcript && (!words || words.length === 0)) {
-      return res.status(400).json({ error: 'transcript required' });
-    }
-    const text = transcript || tokenizeWords('', words).join(' ');
-    const out = await parseWithFallback(text, words, opts);
-    return res.json(out);
-  }));
+  /** POST /parse { transcript, text?, words?, lang? } → ParsedPlan & { provider } */
+  router.post(
+    '/parse',
+    safe(async (req: Request, res: Response) => {
+      const rawTranscript =
+        typeof req.body?.transcript === 'string'
+          ? req.body.transcript
+          : typeof req.body?.text === 'string'
+            ? req.body.text
+            : '';
+      const transcript = rawTranscript.trim().slice(0, MAX_TEXT);
+      const words = Array.isArray(req.body?.words)
+        ? (req.body.words as unknown[])
+            .filter(
+              (w): w is WordInput =>
+                typeof w === 'string' ||
+                (!!w && typeof w === 'object' && typeof (w as { text?: unknown }).text === 'string'),
+            )
+            .slice(0, MAX_WORDS)
+        : undefined;
+      if (!transcript && (!words || words.length === 0)) {
+        return res.status(400).json({ error: 'transcript required' });
+      }
+      const lang = parseLangParam(req.body?.lang);
+      const text = transcript || tokenizeWords('', words).join(' ');
+      const out = await parseWithFallback(text, words, opts, lang);
+      return res.json(out);
+    }),
+  );
 
-  /** POST /classify { words, dose? } → RichFollowUpResult & { provider } */
-  router.post('/classify', safe(async (req: Request, res: Response) => {
-    const words = typeof req.body?.words === 'string' ? req.body.words.trim().slice(0, MAX_TEXT) : '';
-    if (!words) {
-      return res.status(400).json({ error: 'words required' });
-    }
-    const dose = req.body?.dose && typeof req.body.dose === 'object' ? (req.body.dose as Partial<DoseEvent>) : undefined;
-    const out = await classifyWithFallback(words, dose, opts);
-    return res.json(out);
-  }));
+  /** POST /classify { words, dose?, lang? } → RichFollowUpResult & { provider } */
+  router.post(
+    '/classify',
+    safe(async (req: Request, res: Response) => {
+      const words = typeof req.body?.words === 'string' ? req.body.words.trim().slice(0, MAX_TEXT) : '';
+      if (!words) {
+        return res.status(400).json({ error: 'words required' });
+      }
+      const dose = req.body?.dose && typeof req.body.dose === 'object' ? (req.body.dose as Partial<DoseEvent>) : undefined;
+      const lang = parseLangParam(req.body?.lang);
+      const out = await classifyWithFallback(words, dose, opts, lang);
+      return res.json(out);
+    }),
+  );
 
-  /** POST /answer { question, plan } → RichPatientAnswer & { provider } */
-  router.post('/answer', safe(async (req: Request, res: Response) => {
-    const question = (
-      typeof req.body?.question === 'string'
-        ? req.body.question.trim()
-        : typeof req.body?.q === 'string'
-          ? req.body.q.trim()
-          : ''
-    ).slice(0, MAX_TEXT);
-    const plan = req.body?.plan as Plan | undefined;
-    if (!question) {
-      return res.status(400).json({ error: 'question required' });
-    }
-    if (!plan || !Array.isArray(plan.medicines) || !plan.followUp || typeof plan.followUp !== 'object' ||
-        !plan.medicines.every((m) => !!m && typeof m === 'object' && Array.isArray(m.timing))) {
-      return res.status(400).json({ error: 'valid plan required' });
-    }
-    const out = await answerWithFallback(question, plan, opts);
-    return res.json(out);
-  }));
+  /** POST /answer { question, q?, plan, lang? } → RichPatientAnswer & { provider } */
+  router.post(
+    '/answer',
+    safe(async (req: Request, res: Response) => {
+      const question = (
+        typeof req.body?.question === 'string'
+          ? req.body.question.trim()
+          : typeof req.body?.q === 'string'
+            ? req.body.q.trim()
+            : ''
+      ).slice(0, MAX_TEXT);
+      const plan = req.body?.plan as Plan | undefined;
+      if (!question) {
+        return res.status(400).json({ error: 'question required' });
+      }
+      if (
+        !plan ||
+        !Array.isArray(plan.medicines) ||
+        !plan.followUp ||
+        typeof plan.followUp !== 'object' ||
+        !plan.medicines.every((m) => !!m && typeof m === 'object' && Array.isArray(m.timing))
+      ) {
+        return res.status(400).json({ error: 'valid plan required' });
+      }
+      const lang = parseLangParam(req.body?.lang);
+      const out = await answerWithFallback(question, plan, opts, lang);
+      return res.json(out);
+    }),
+  );
 
   return router;
 }

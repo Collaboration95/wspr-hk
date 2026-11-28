@@ -1,7 +1,8 @@
-// LLM layer for /api/parse and /api/classify. Order: Anthropic → OpenAI (an error falls through).
-// Raw fetch, no SDK dependency, by project rule.
+// Legacy LLM adapter (kept for compatibility; primary /api/parse & /api/classify are served by src/server/brain.ts).
+// Order: Anthropic → OpenAI (an error falls through). Raw fetch, no SDK dependency.
 import type { DoseEvent, Food, FollowUpResult, MedicineCard, Plan, Timing } from '../../shared/types';
-import { normalizePlan } from '../../shared/parser';
+import { CANONICAL_DRUG_NAMES } from '../../shared/drugs';
+import { dedupePlan, normalizePlan } from '../../shared/parser';
 import { ProviderError, env, fetchOk } from '../env';
 import { openaiChat } from './openai';
 
@@ -32,11 +33,10 @@ async function callClaude(system: string, user: string, maxTokens: number): Prom
         headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
         body: JSON.stringify(body),
       },
-      60_000,
+      10_000,
     );
   let res: Response;
   try {
-    // Low effort keeps extraction fast; some models reject `effort`, so retry plain on a 400.
     res = await send({ ...base, output_config: { effort: 'low' } });
   } catch (e) {
     if (e instanceof ProviderError && e.status === 400) res = await send(base);
@@ -63,7 +63,6 @@ async function complete(system: string, user: string, maxTokens: number): Promis
   }
   const oai = env('OPENAI_API_KEY');
   if (oai) {
-    // Reasoning tokens count against max_completion_tokens, so give it headroom.
     return openaiChat(system, user, Math.max(maxTokens, 4000), oai);
   }
   throw last;
@@ -89,40 +88,40 @@ async function askJson<T>(system: string, user: string, maxTokens: number, coerc
       return coerce(extractJson(text));
     } catch (e) {
       lastErr = e;
-      console.warn(`[anthropic] invalid JSON (attempt ${attempt + 1}): ${(e as Error).message}`);
+      console.warn(`[llm] invalid JSON (attempt ${attempt + 1}): ${(e as Error).message}`);
     }
   }
-  throw new ProviderError('anthropic', `invalid JSON after retry: ${(lastErr as Error)?.message}`);
+  throw new ProviderError('llm', `invalid JSON after retry: ${(lastErr as Error)?.message}`);
 }
 
 // ---------- /api/parse ----------
 
-const PARSE_SYSTEM = `You extract a prescription from what a Tamil Nadu general practitioner said to a patient.
-The speech is Tanglish: Tamil and English mixed, often in Roman script, with English drug names and possible speech-recognition errors.
-Useful Tamil: kaalai/morning, madhiyam/afternoon, raathiri/iravu/night, saapaatukku munnadi=before food, saapaatukku apram/pinnadi=after food,
-oru/onnu=1, rendu=2, moonu=3, naal=days, vaaram=week, maasam=month, maathirai=tablet, test/sugar test, thirumba vaanga=come back.
-"1-0-1" means morning and night. "twice a day" means morning and night. "thrice" means morning, afternoon and night. "OD" morning, "BD" morning+night, "TDS" all three, "HS" night.
+const PARSE_SYSTEM = `You extract a prescription from an Indian doctor speaking Tamil + English, Hindi + English, or Kannada + English.
+ONLY extract medicines the doctor explicitly prescribes. Ignore ordinary conversational words, fillers, greetings, and advice.
+Supported canonical medicines: ${CANONICAL_DRUG_NAMES.join(', ')}.
+Merge repeated mentions of the same medicine into one entry with the most complete fields.
+"Lipid test" (even if transcribed as "Lipitor" before "test" or "next week") is a test, NOT Atorvastatin.
 
 Reply with ONLY one JSON object, no prose, exactly this schema:
 {
   "medicines": [
     {
-      "name": string,            // drug name as best you can tell, canonical generic or brand spelling, e.g. "Metformin"
-      "strengthMg": number|null, // e.g. 500; null if not said
-      "dose": number,            // tablets each time, default 1
+      "name": string,
+      "strengthMg": number|null,
+      "dose": number,
       "timing": ("morning"|"afternoon"|"night")[],
       "food": "before"|"after"|"any",
-      "durationDays": number|null, // "one week" = 7, "one month" = 30
-      "sourceText": string       // the exact words from the transcript this medicine came from
+      "durationDays": number|null,
+      "sourceText": string
     }
   ],
   "followUp": {
-    "tests": string[],           // e.g. ["sugar test"]
+    "tests": string[],
     "followUpInDays": number|null,
     "sourceText": string
   }
 }
-Do not invent medicines that were not said. Do not correct a dose you think is wrong: report what was said; a later safety check flags it.`;
+Do not invent medicines that were not said. Do not silently fix an out-of-range dose: report what was said so the safety checker flags it.`;
 
 const TIMINGS: Timing[] = ['morning', 'afternoon', 'night'];
 const num = (v: unknown): number | null => (typeof v === 'number' && isFinite(v) ? v : typeof v === 'string' && v.trim() && isFinite(+v) ? +v : null);
@@ -164,22 +163,22 @@ function coercePlan(v: any, transcript: string): Plan {
 
 export async function parsePlanLLM(transcript: string): Promise<Plan> {
   const plan = await askJson(PARSE_SYSTEM, `Transcript:\n"""${transcript}"""`, 4000, (v) => coercePlan(v, transcript));
-  return normalizePlan(plan);
+  return dedupePlan(normalizePlan(plan));
 }
 
 // ---------- /api/classify ----------
 
-const CLASSIFY_SYSTEM = `You classify an elderly Tamil patient's spoken reply to a medicine reminder. The reply may be Tamil, Tanglish or English.
+const CLASSIFY_SYSTEM = `You classify an Indian patient's spoken reply (Tamil, Hindi, Kannada, or English) to a medicine reminder.
 Intents:
-- "taken": they took it (e.g. "saapten", "potten", "yes took it", "aachu")
-- "not_yet": not yet but will (e.g. "innum illa", "apram saapdren", "later")
-- "skipped": decided not to / missed it / ran out (e.g. "maranthuten", "saapdala", "mathirai theernthu pochu")
-- "problem": any symptom or side effect or worry (e.g. "thala suththudhu" dizzy, "vaanthi" vomiting, "mayakkam", "nenju vali" chest pain, rash, low sugar)
+- "taken": they took it (e.g. "சாப்டேன்", "ले ली", "ತಗೊಂಡೆ", "taken")
+- "not_yet": not yet but will (e.g. "அப்புறம்", "बाद में", "ಆಮೇಲೆ", "later")
+- "skipped": missed it / ran out (e.g. "மறந்துட்டேன்", "भूल गई", "ಮರೆತುಹೋಯಿತು")
+- "problem": any symptom or side effect (e.g. "தலை சுத்துது", "चक्कर आ रहा है", "ತಲೆ ಸುತ್ತುತ್ತೆ", chest pain, vomiting, fainting)
 - "unclear": cannot tell
 Reply with ONLY one JSON object, exactly:
 {"intent": "taken"|"not_yet"|"skipped"|"problem"|"unclear", "reply": string, "escalate": boolean}
-"reply" is one short, warm sentence in simple Tanglish (Roman script) addressed to the patient as "amma". Never give medical advice or change a dose.
-"escalate" is true for "problem" and for anything that sounds urgent; otherwise false.`;
+"reply" is one short, warm sentence in the patient's own script. Never give medical advice or change a dose.
+"escalate" is true for "problem" and for anything urgent; otherwise false.`;
 
 const INTENTS = ['taken', 'not_yet', 'skipped', 'problem', 'unclear'] as const;
 

@@ -1,10 +1,10 @@
-// Sample doctor wrap-ups for the demo (mixed Tamil script + English, plus Kannada + English).
+// Sample doctor wrap-ups for the demo (mixed Tamil, Hindi, and Kannada + English).
 // Kept as string[] in SAMPLE_PLANS for direct compatibility with existing UI callers.
 
 export interface SamplePlanMeta {
   id: string;
   label: string;
-  lang: 'ta' | 'kn' | 'en';
+  lang: 'ta' | 'hi' | 'kn' | 'en';
   patientName: string;
   transcript: string;
 }
@@ -35,12 +35,20 @@ export const SAMPLE_PLAN_METADATA: SamplePlanMeta[] = [
       'Paracetamol 650 காய்ச்சல் இருந்தா மூணு வாட்டி, 3 days. Cetirizine 10 ராத்திரி ஒன்னு, 5 நாள்.',
   },
   {
+    id: 'hi-hero',
+    label: 'Sharma ji · BP + Sugar (हिन्दी + English)',
+    lang: 'hi',
+    patientName: 'Sharma ji',
+    transcript:
+      'ठीक है शर्मा जी। यह BP की tablet Amlodipine 5 सुबह एक, Metformin 500 रात को खाने के बाद एक, एक महीने तक। Sugar test next week करवा लीजिए।',
+  },
+  {
     id: 'kn-hero',
-    label: 'Manjunath · BP + Sugar (ಕನ್ನಡ + English)',
+    label: 'Manjunath · BP + Cholesterol (ಕನ್ನಡ + English)',
     lang: 'kn',
     patientName: 'Manjunath',
     transcript:
-      'ಬೆಳಿಗ್ಗೆ Amlodipine 5 ಒಂದು, ರಾತ್ರಿ Metformin 500 ಊಟದ ನಂತರ, ಒಂದು ತಿಂಗಳು. Sugar test next week, ಒಂದು ವಾರ ಬಿಟ್ಟು ಬನ್ನಿ.',
+      'ಸರಿ ಸರ್, ಈ BP tablet Telmisartan 40 ಬೆಳಿಗ್ಗೆ ಒಂದು, Atorvastatin 10 night ಊಟದ ನಂತರ ಒಂದು, ಒಂದು ತಿಂಗಳು. Lipid test next week ಮಾಡಿಸಿ.',
   },
 ];
 

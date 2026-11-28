@@ -1,467 +1,289 @@
-// Bundled list of ~150 common Indian outpatient medicines (no keys needed).
-// strengthsMg are usual tablet strengths; for the few drugs dosed in mcg or IU the numbers are in
-// that unit (see DRUG_UNITS) because doctors say "Thyronorm 50", meaning 50 mcg.
-// maxDailyMg is a conservative usual adult maximum per day for outpatient use; above it → red card.
-// Aliases hold Indian brand names, speech-recognition mishearings, and Tamil/Kannada transliterations.
-import type { DrugEntry } from './types';
+// Bundled list of the 10 most common primary-care outpatient medicines in India (no keys needed).
+// Each entry carries usual tablet strengths, a safe adult maxDailyMg (above → red card),
+// common Indian brand aliases / English STT variants, explicit Tamil / Devanagari / Kannada
+// spellings (matched exact/near-exact only — ordinary Indic words are never fuzzy-matched),
+// known Scribe look-alikes (rendered as amber cards suggesting the canonical drug),
+// and patient-friendly purposes in English, Tamil, Hindi, and Kannada.
+import type { DrugEntry, Lang } from './types';
 
 export type DrugUnit = 'mg' | 'mcg' | 'IU';
 
-type Purpose = [en: string, ta: string];
-const P = {
-  sugar: ['sugar tablet', 'சுகர் மாத்திரை (ரத்த சர்க்கரை குறைக்க)'],
-  bp: ['BP tablet', 'BP மாத்திரை (ரத்த அழுத்தம் குறைக்க)'],
-  water: ['BP / water tablet', 'BP மற்றும் வீக்கம் குறைக்கும் மாத்திரை'],
-  heart: ['heart tablet', 'இதயத்துக்கான மாத்திரை'],
-  thinner: ['blood thinner (heart)', 'ரத்தம் கட்டியாகாமல் இருக்க மாத்திரை'],
-  chol: ['cholesterol tablet', 'கொலஸ்ட்ரால் குறைக்கும் மாத்திரை'],
-  thyroid: ['thyroid tablet', 'தைராய்டு மாத்திரை'],
-  pain: ['pain and fever tablet', 'வலி, காய்ச்சல் மாத்திரை'],
-  painOnly: ['pain tablet', 'வலி மாத்திரை'],
-  nerve: ['nerve pain tablet', 'நரம்பு வலி மாத்திரை'],
-  muscle: ['muscle pain tablet', 'தசை பிடிப்பு, வலி மாத்திரை'],
-  gout: ['gout / uric acid tablet', 'யூரிக் ஆசிட் குறைக்கும் மாத்திரை'],
-  antibiotic: ['antibiotic (infection tablet)', 'தொற்றுக்கான antibiotic மாத்திரை'],
-  antifungal: ['fungal infection tablet', 'பூஞ்சை தொற்று மாத்திரை'],
-  antiviral: ['virus infection tablet', 'வைரஸ் தொற்று மாத்திரை'],
-  worm: ['worm tablet', 'வயிற்றுப் பூச்சி மாத்திரை'],
-  acid: ['gas / acidity tablet', 'கேஸ், நெஞ்சு எரிச்சல் மாத்திரை'],
-  vomit: ['vomiting tablet', 'வாந்தி நிற்க மாத்திரை'],
-  stomach: ['stomach pain tablet', 'வயிற்று வலி மாத்திரை'],
-  motion: ['loose motion tablet', 'வயிற்றுப்போக்கு நிற்க மாத்திரை'],
-  constipation: ['constipation tablet', 'மலச்சிக்கல் மாத்திரை'],
-  allergy: ['allergy tablet', 'அலர்ஜி, தும்மல், அரிப்பு மாத்திரை'],
-  asthma: ['breathing / wheeze tablet', 'மூச்சு, வீசிங் மாத்திரை'],
-  cough: ['cough tablet', 'இருமல், சளி மாத்திரை'],
-  steroid: ['steroid tablet', 'வீக்கம் குறைக்கும் steroid மாத்திரை'],
-  vitD: ['vitamin D', 'எலும்புக்கான Vitamin D மாத்திரை'],
-  calcium: ['calcium tablet', 'எலும்புக்கான கால்சியம் மாத்திரை'],
-  b12: ['vitamin B12', 'நரம்புக்கான Vitamin B12 மாத்திரை'],
-  vitamin: ['vitamin tablet', 'உடம்பு பலத்துக்கான வைட்டமின் மாத்திரை'],
-  iron: ['iron tablet', 'ரத்தம் அதிகரிக்கும் இரும்புச்சத்து மாத்திரை'],
-  folic: ['folic acid tablet', 'ஃபோலிக் ஆசிட் வைட்டமின் மாத்திரை'],
-  sleep: ['sleep / anxiety tablet', 'தூக்கம், படபடப்பு குறைக்கும் மாத்திரை'],
-  mood: ['mood tablet', 'மன அழுத்தம் குறைக்கும் மாத்திரை'],
-  vertigo: ['giddiness tablet', 'தலை சுற்றல் மாத்திரை'],
-  prostate: ['prostate / urine flow tablet', 'சிறுநீர் சீராகப் போகும் மாத்திரை'],
-  fits: ['fits tablet', 'வலிப்பு (fits) மாத்திரை'],
-  liver: ['liver tablet', 'கல்லீரல் (liver) மாத்திரை'],
-  bleed: ['bleeding control tablet', 'ரத்தப்போக்கு கட்டுப்படுத்தும் மாத்திரை'],
-  hormone: ['hormone tablet', 'ஹார்மோன் மாத்திரை'],
-  joint: ['joint tablet', 'மூட்டு வலி மாத்திரை'],
-  arthritis: ['arthritis tablet', 'மூட்டு வீக்கம் மாத்திரை'],
-} satisfies Record<string, Purpose>;
-
-function d(name: string, aliases: string[], strengthsMg: number[], maxDailyMg: number, p: Purpose): DrugEntry {
-  return { name, aliases, strengthsMg, maxDailyMg, purposeEn: p[0], purposeTa: p[1] };
+export interface DrugCatalogEntry extends DrugEntry {
+  purposeHi: string;
+  purposeKn: string;
+  /** Known spellings in Tamil, Devanagari, and Kannada script (exact/near-exact match only). */
+  indicSpellings: string[];
+  /** Latin brand aliases and close English STT spelling variants. */
+  latinAliases: string[];
+  /** Distinct-drug look-alikes Scribe produces (e.g. "glyburide" for Glimepiride) → amber card. */
+  lookalikes: string[];
 }
 
-export const DRUGS: DrugEntry[] = [
-  // ---------- Diabetes ----------
-  d(
-    'Metformin',
-    [
-      'Glycomet', 'Glyciphage', 'Obimet', 'Gluformin', 'Glucophage', 'Metlong',
-      'met forming', 'metformine', 'metphormin', 'metformin sr', 'metfor min',
-      'மெட்ஃபார்மின்', 'மெட்பார்மின்', 'மெட் பார்மின்', 'கிளைகோமெட்', 'மெட்ஃபார்மீன்',
-      'ಮೆಟ್‌ಫಾರ್ಮಿನ್', 'ಮೆಟ್ಫಾರ್ಮಿನ್',
-    ],
-    [250, 500, 850, 1000],
-    2550,
-    P.sugar,
-  ),
-  d(
-    'Glimepiride',
-    [
-      'Amaryl', 'Glimy', 'Glimestar', 'Glimisave', 'glimipride', 'glimepride', 'glimiperide', 'glimperide',
-      'கிளிமிபிரைட்', 'கிளைமிபிரைட்', 'கிளிமெபிரைட்', 'அமாரில்', 'ಗ್ಲಿಮೆಪಿರೈಡ್',
-    ],
-    [0.5, 1, 2, 3, 4],
-    8,
-    P.sugar,
-  ),
-  d(
-    'Gliclazide',
-    ['Diamicron', 'Glizid', 'Reclide', 'Glycinorm', 'glyclazide', 'gliclazid', 'கிளிக்லாசைட்', 'டயமிக்ரான்'],
-    [30, 40, 60, 80],
-    320,
-    P.sugar,
-  ),
-  d('Glibenclamide', ['Daonil', 'Euglucon', 'Glyburide', 'glibenclamid', 'கிளிபென்கிளமைட்', 'டாவோனில்'], [2.5, 5], 20, P.sugar),
-  d('Glipizide', ['Glynase', 'Glucotrol', 'glipizid', 'கிளிபிசைட்'], [2.5, 5, 10], 40, P.sugar),
-  d('Sitagliptin', ['Januvia', 'Istavel', 'Zita', 'Sitaglyn', 'sitagliptine', 'sita gliptin', 'சிட்டாகிளிப்டின்', 'ஜனுவியா'], [25, 50, 100], 100, P.sugar),
-  d('Vildagliptin', ['Galvus', 'Jalra', 'Zomelis', 'vilda gliptin', 'வில்டாகிளிப்டின்', 'கால்வஸ்'], [50], 100, P.sugar),
-  d('Teneligliptin', ['Tenepure', 'Teneza', 'Tenglyn', 'Ziten', 'teneli gliptin', 'tenaligliptin', 'டெனெலிகிளிப்டின்'], [20, 40], 40, P.sugar),
-  d('Linagliptin', ['Trajenta', 'Ondero', 'lina gliptin', 'லினாகிளிப்டின்'], [5], 5, P.sugar),
-  d('Saxagliptin', ['Onglyza', 'சாக்சாகிளிப்டின்'], [2.5, 5], 5, P.sugar),
-  d('Dapagliflozin', ['Forxiga', 'Oxra', 'Dapanorm', 'dapa gliflozin', 'dapagliflozine', 'டபாகிளிஃப்ளோசின்', 'ஃபோர்சிகா'], [5, 10], 10, P.sugar),
-  d('Empagliflozin', ['Jardiance', 'Gibtulio', 'empa gliflozin', 'எம்பாகிளிஃப்ளோசின்', 'ஜார்டியன்ஸ்'], [10, 25], 25, P.sugar),
-  d('Canagliflozin', ['Invokana', 'கனாகிளிஃப்ளோசின்'], [100, 300], 300, P.sugar),
-  d('Remogliflozin', ['Remo', 'Remozen', 'ரெமோகிளிஃப்ளோசின்'], [100], 200, P.sugar),
-  d('Pioglitazone', ['Pioz', 'Piosafe', 'Actos', 'pioglitazon', 'pio glitazone', 'பயோகிளிட்டசோன்'], [7.5, 15, 30], 45, P.sugar),
-  d('Voglibose', ['Volix', 'Voglibite', 'Vobose', 'vogli bose', 'வோக்லிபோஸ்'], [0.2, 0.3], 0.9, P.sugar),
-  d('Acarbose', ['Glucobay', 'Rebose', 'acarbos', 'அகார்போஸ்'], [25, 50, 100], 300, P.sugar),
-  d('Repaglinide', ['Eurepa', 'Rapilin', 'repaglinid', 'ரெபாகிளினைட்'], [0.5, 1, 2], 16, P.sugar),
+interface Purpose {
+  en: string;
+  ta: string;
+  hi: string;
+  kn: string;
+}
 
-  // ---------- Blood pressure ----------
-  d(
-    'Amlodipine',
-    [
-      'Amlong', 'Amlodac', 'Stamlo', 'Amlokind', 'Amlip', 'Amlopres', 'Norvasc',
-      'amlo dipine', 'amlodepin', 'amlodipin', 'amladipine', 'amlodapine',
-      'அம்லோடிபின்', 'ஆம்லோடிபின்', 'அம்லோடிபைன்', 'அம்லாங்', 'ஸ்டாம்லோ',
-      'ಆಮ್ಲೋಡಿಪಿನ್', 'ಅಮ್ಲೋಡಿಪಿನ್',
-    ],
-    [2.5, 5, 10],
-    10,
-    P.bp,
-  ),
-  d(
-    'Telmisartan',
-    [
-      'Telma', 'Telmikind', 'Telsar', 'Telvas', 'Telpres', 'Telmisat',
-      'telmi sartan', 'telmisarten', 'telmisartin',
-      'டெல்மிசார்டன்', 'டெல்மா', 'டெல்மிசார்ட்டன்', 'ಟೆಲ್ಮಿಸಾರ್ಟನ್',
-    ],
-    [20, 40, 80],
-    80,
-    P.bp,
-  ),
-  d(
-    'Losartan',
-    ['Losar', 'Repace', 'Losacar', 'Covance', 'Losakind', 'losarten', 'lo sartan', 'லோசார்டன்', 'லோசார்', 'ಲೋಸಾರ್ಟನ್'],
-    [25, 50, 100],
-    100,
-    P.bp,
-  ),
-  d('Olmesartan', ['Olmezest', 'Olsar', 'Olmy', 'Olmat', 'olmisartan', 'olme sartan', 'ஒல்மிசார்டன்'], [10, 20, 40], 40, P.bp),
-  d('Valsartan', ['Valzaar', 'Diovan', 'Valent', 'valsarten', 'வால்சார்டன்'], [40, 80, 160, 320], 320, P.bp),
-  d('Irbesartan', ['Irovel', 'Xarb', 'irbisartan', 'இர்பெசார்டன்'], [75, 150, 300], 300, P.bp),
-  d('Candesartan', ['Candesar', 'Candelong', 'candisartan', 'கான்டெசார்டன்'], [4, 8, 16, 32], 32, P.bp),
-  d('Azilsartan', ['Azilday', 'Zilarbi', 'அசில்சார்டன்'], [20, 40, 80], 80, P.bp),
-  d('Ramipril', ['Cardace', 'Ramistar', 'Cardiopril', 'ramipril', 'ராமிப்ரில்', 'கார்டேஸ்'], [1.25, 2.5, 5, 10], 10, P.bp),
-  d('Enalapril', ['Envas', 'Enam', 'Nuril', 'enalapril', 'எனலாப்ரில்', 'என்வாஸ்'], [2.5, 5, 10, 20], 40, P.bp),
-  d('Lisinopril', ['Listril', 'Lipril', 'Zestril', 'லிசினோப்ரில்'], [2.5, 5, 10, 20], 80, P.bp),
-  d('Perindopril', ['Coversyl', 'Perigard', 'பெரின்டோப்ரில்'], [2, 4, 8], 8, P.bp),
-  d(
-    'Atenolol',
-    ['Aten', 'Tenormin', 'Tenolol', 'Betacard', 'atenalol', 'athenolol', 'அடெனோலால்', 'அடெனால்', 'ಅಟೆನೊಲಾಲ್'],
-    [25, 50, 100],
-    100,
-    P.bp,
-  ),
-  d(
-    'Metoprolol',
-    ['Metolar', 'Met XL', 'Metxl', 'Betaloc', 'Starpress', 'Revelol', 'Seloken', 'metaprolol', 'metoprolol succinate', 'மெட்டோப்ரோலால்', 'மெட் எக்ஸ்எல்'],
-    [12.5, 25, 50, 100],
-    400,
-    P.bp,
-  ),
-  d('Bisoprolol', ['Concor', 'Corbis', 'Biselect', 'bisoprolol fumarate', 'பிசோப்ரோலால்', 'கான்கோர்'], [1.25, 2.5, 5, 10], 20, P.bp),
-  d('Nebivolol', ['Nebicard', 'Nubeta', 'Nebistar', 'Nebilong', 'nebivalol', 'நெபிவோலால்'], [2.5, 5, 10], 40, P.bp),
-  d('Carvedilol', ['Carloc', 'Cardivas', 'Carca', 'carvidilol', 'கார்வெடிலால்'], [3.125, 6.25, 12.5, 25], 50, P.heart),
-  d('Propranolol', ['Ciplar', 'Inderal', 'Betacap', 'propanolol', 'ப்ரோப்ரானோலால்', 'சிப்ளார்'], [10, 20, 40, 80], 320, P.bp),
-  d('Labetalol', ['Lobet', 'Labebet', 'லபெட்டலால்'], [100, 200], 2400, P.bp),
-  d('Cilnidipine', ['Cilacar', 'Cinod', 'Cilnipure', 'cilnidipin', 'cilnidepine', 'சில்னிடிபின்', 'சிலாகார்'], [5, 10, 20], 20, P.bp),
-  d('Nifedipine', ['Depin', 'Nicardia', 'Calcigard', 'Adalat', 'nifidipine', 'நிஃபெடிபின்', 'டெபின்'], [5, 10, 20, 30], 120, P.bp),
-  d('Felodipine', ['Felogard', 'Plendil', 'ஃபெலோடிபின்'], [2.5, 5, 10], 10, P.bp),
-  d('Benidipine', ['Benitec', 'Conipure', 'பெனிடிபின்'], [4, 8], 8, P.bp),
-  d('Hydrochlorothiazide', ['Aquazide', 'HCTZ', 'Hydrazide', 'hydrochlorthiazide', 'hydro chlorothiazide', 'ஹைட்ரோகுளோரோதயாசைட்'], [12.5, 25], 50, P.water),
-  d('Chlorthalidone', ['CTD', 'Thaloride', 'Hythalton', 'chlorthalidon', 'chlorthalidine', 'குளோர்தாலிடோன்'], [6.25, 12.5, 25], 50, P.water),
-  d('Indapamide', ['Lorvas', 'Natrilix', 'Dyamide', 'indapamid', 'இன்டபமைட்'], [1.5, 2.5], 2.5, P.water),
-  d('Furosemide', ['Lasix', 'Frusemide', 'Frusenex', 'furosemid', 'ஃபுரோசிமைட்', 'லாசிக்ஸ்'], [20, 40], 240, P.water),
-  d('Torsemide', ['Dytor', 'Tide', 'Torsinex', 'torasemide', 'டோர்சிமைட்', 'டைட்டார்'], [5, 10, 20, 40, 100], 200, P.water),
-  d('Spironolactone', ['Aldactone', 'Spiractin', 'spirono lactone', 'ஸ்பைரோனோலாக்டோன்', 'ஆல்டாக்டோன்'], [25, 50, 100], 200, P.water),
-  d('Prazosin', ['Minipress', 'Prazopress', 'Minipress XL', 'ப்ராசோசின்'], [2.5, 5], 20, P.bp),
-  d('Clonidine', ['Arkamin', 'Catapres', 'குளோனிடின்', 'ஆர்கமின்'], [0.1], 2.4, P.bp),
-  d('Methyldopa', ['Aldomet', 'Dopegyt', 'methyl dopa', 'மெதில்டோபா'], [250, 500], 3000, P.bp),
+const P = {
+  pain: {
+    en: 'pain and fever tablet',
+    ta: 'வலி, காய்ச்சல் மாத்திரை',
+    hi: 'दर्द और बुखार की गोली',
+    kn: 'ನೋವು ಮತ್ತು ಜ್ವರದ ಮಾತ್ರೆ',
+  },
+  bp: {
+    en: 'BP tablet',
+    ta: 'BP மாத்திரை (ரத்த அழுத்தம் குறைக்க)',
+    hi: 'BP की गोली (ब्लड प्रेशर कम करने के लिए)',
+    kn: 'BP ಮಾತ್ರೆ (ರಕ್ತದೊತ್ತಡ ಕಡಿಮೆ ಮಾಡಲು)',
+  },
+  sugar: {
+    en: 'sugar tablet',
+    ta: 'சுகர் மாத்திரை (ரத்த சர்க்கரை குறைக்க)',
+    hi: 'शुगर की गोली (ब्लड शुगर कम करने के लिए)',
+    kn: 'ಶುಗರ್ ಮಾತ್ರೆ (ರಕ್ತದ ಸಕ್ಕರೆ ಕಡಿಮೆ ಮಾಡಲು)',
+  },
+  chol: {
+    en: 'cholesterol tablet',
+    ta: 'கொலஸ்ட்ரால் குறைக்கும் மாத்திரை',
+    hi: 'कोलेस्ट्रॉल कम करने की गोली',
+    kn: 'ಕೊಲೆಸ್ಟ್ರಾಲ್ ಕಡಿಮೆ ಮಾಡುವ ಮಾತ್ರೆ',
+  },
+  acid: {
+    en: 'gas / acidity tablet',
+    ta: 'கேஸ், நெஞ்சு எரிச்சல் மாத்திரை',
+    hi: 'गैस और एसिडिटी की गोली',
+    kn: 'ಗ್ಯಾಸ್, ಅಸಿಡಿಟಿ ಮಾತ್ರೆ',
+  },
+  allergy: {
+    en: 'allergy tablet',
+    ta: 'அலர்ஜி, தும்மல், அரிப்பு மாத்திரை',
+    hi: 'एलर्जी, छींक और खुजली की गोली',
+    kn: 'ಅಲರ್ಜಿ, ಸೀನು, ತುರಿಕೆ ಮಾತ್ರೆ',
+  },
+  antibiotic: {
+    en: 'antibiotic (infection tablet)',
+    ta: 'தொற்றுக்கான antibiotic மாத்திரை',
+    hi: 'इन्फेक्शन की एंटीबायोटिक गोली',
+    kn: 'ಸೋಂಕಿನ antibiotic ಮಾತ್ರೆ',
+  },
+} satisfies Record<string, Purpose>;
 
-  // ---------- Heart ----------
-  d(
-    'Aspirin',
-    ['Ecosprin', 'Ecospirin', 'Aspicot', 'Loprin', 'Delisprin', 'asprin', 'aspirine', 'ஆஸ்பிரின்', 'ஈகோஸ்பிரின்', 'ஆஸ்ப்ரின்', 'ಆಸ್ಪಿರಿನ್'],
-    [75, 150, 325],
-    325,
-    P.thinner,
-  ),
-  d(
-    'Clopidogrel',
-    ['Clopilet', 'Plavix', 'Deplatt', 'Clavix', 'Ceruvin', 'clopidogril', 'clopidogral', 'குளோபிடோக்ரெல்', 'குளோபிலெட்'],
-    [75],
-    75,
-    P.thinner,
-  ),
-  d('Prasugrel', ['Prasita', 'Effient', 'ப்ராசுக்ரெல்'], [5, 10], 10, P.thinner),
-  d('Ticagrelor', ['Brilinta', 'Axcer', 'Ticaflo', 'டிகாக்ரெலார்'], [60, 90], 180, P.thinner),
-  d('Warfarin', ['Warf', 'Uniwarfin', 'Coumadin', 'வார்ஃபரின்'], [1, 2, 3, 5], 10, P.thinner),
-  d('Acenocoumarol', ['Acitrom', 'Sintrom', 'அசிட்ரோம்'], [1, 2, 4], 8, P.thinner),
-  d('Apixaban', ['Eliquis', 'Apigat', 'அபிக்சபான்'], [2.5, 5], 10, P.thinner),
-  d('Rivaroxaban', ['Xarelto', 'Rivaflo', 'ரிவரோக்சபான்'], [10, 15, 20], 20, P.thinner),
-  d('Isosorbide Mononitrate', ['Monotrate', 'Imdur', 'Monit', 'isosorbide mono nitrate', 'ismn', 'மானோட்ரேட்'], [10, 20, 30, 60], 120, P.heart),
-  d('Isosorbide Dinitrate', ['Sorbitrate', 'Isordil', 'isdn', 'சார்பிட்ரேட்'], [5, 10], 120, P.heart),
-  d('Nitroglycerin', ['Nitrocontin', 'Angispan', 'GTN', 'நைட்ரோகிளிசரின்', 'நைட்ரோகான்டின்'], [2.6, 6.4], 19.2, P.heart),
-  d('Nicorandil', ['Nikoran', 'Korandil', 'நிகோரான்டில்'], [5, 10], 40, P.heart),
-  d('Ranolazine', ['Ranozex', 'Ranexa', 'Rancad', 'ரானோலசின்'], [500, 1000], 2000, P.heart),
-  d('Trimetazidine', ['Flavedon', 'Flavedon MR', 'Trivedon', 'Metagard', 'ஃபிளாவெடான்'], [35], 70, P.heart),
-  d('Ivabradine', ['Ivabrad', 'Bradia', 'Coralan', 'இவாப்ராடின்'], [5, 7.5], 15, P.heart),
-  d('Digoxin', ['Lanoxin', 'digoxine', 'டிகாக்சின்', 'லனாக்சின்'], [0.25], 0.25, P.heart),
+function drug(spec: {
+  name: string;
+  latinAliases: string[];
+  indicSpellings: string[];
+  lookalikes?: string[];
+  strengthsMg: number[];
+  maxDailyMg: number;
+  purpose: Purpose;
+}): DrugCatalogEntry {
+  return {
+    name: spec.name,
+    aliases: [...spec.latinAliases, ...spec.indicSpellings],
+    latinAliases: spec.latinAliases,
+    indicSpellings: spec.indicSpellings,
+    lookalikes: spec.lookalikes ?? [],
+    strengthsMg: spec.strengthsMg,
+    maxDailyMg: spec.maxDailyMg,
+    purposeEn: spec.purpose.en,
+    purposeTa: spec.purpose.ta,
+    purposeHi: spec.purpose.hi,
+    purposeKn: spec.purpose.kn,
+  };
+}
 
-  // ---------- Cholesterol ----------
-  d(
-    'Atorvastatin',
-    [
-      'Atorva', 'Lipitor', 'Storvas', 'Atocor', 'Tonact', 'Aztor', 'Atorlip', 'Lipvas',
-      'atorvastin', 'atorva statin', 'atorvastatine', 'atrovastatin',
-      'அடோர்வாஸ்டாடின்', 'அடோர்வா', 'அட்டோர்வாஸ்டாட்டின்', 'ಅಟೋರ್ವಾಸ್ಟಾಟಿನ್',
-    ],
-    [10, 20, 40, 80],
-    80,
-    P.chol,
-  ),
-  d(
-    'Rosuvastatin',
-    [
-      'Rosuvas', 'Rozavel', 'Rozucor', 'Crestor', 'Rosave', 'Rozat',
-      'rosuva statin', 'rosuvastin', 'rosvastatin',
-      'ரோசுவாஸ்டாடின்', 'ரோசுவாஸ்', 'ರೋಸುವಾಸ್ಟಾಟಿನ್',
-    ],
-    [5, 10, 20, 40],
-    40,
-    P.chol,
-  ),
-  d('Simvastatin', ['Simvotin', 'Zocor', 'Simcard', 'simva statin', 'சிம்வாஸ்டாடின்'], [10, 20, 40], 40, P.chol),
-  d('Pravastatin', ['Pravator', 'Pravachol', 'ப்ரவாஸ்டாடின்'], [10, 20, 40], 80, P.chol),
-  d('Pitavastatin', ['Pivasta', 'Livalo', 'பிட்டாவாஸ்டாடின்'], [1, 2, 4], 4, P.chol),
-  d('Fenofibrate', ['Lipicard', 'Fenolip', 'Tricor', 'Stanlip', 'feno fibrate', 'ஃபெனோஃபைப்ரேட்'], [48, 145, 160, 200], 200, P.chol),
-  d('Ezetimibe', ['Ezedoc', 'Ezentia', 'Zetia', 'ezetimib', 'எசெட்டிமைப்'], [10], 10, P.chol),
-  d('Gemfibrozil', ['Lopid', 'Normolip', 'ஜெம்ஃபைப்ரோசில்'], [300, 600], 1200, P.chol),
-
-  // ---------- Thyroid ----------
-  d(
-    'Levothyroxine',
-    [
-      'Thyronorm', 'Eltroxin', 'Thyrox', 'Lethyrox', 'Thyroxine', 'Thyrofit',
-      'thyro norm', 'thairo norm', 'levo thyroxine', 'thyronom',
-      'தைரோநார்ம்', 'லிவோதைராக்சின்', 'எல்ட்ராக்சின்', 'தைராக்சின்', 'ಥೈರೋನಾರ್ಮ್',
-    ],
-    [12.5, 25, 50, 62.5, 75, 88, 100, 112, 125, 150],
-    300,
-    P.thyroid,
-  ),
-  d('Carbimazole', ['Neomercazole', 'Neo Mercazole', 'Antithyrox', 'carbimazol', 'கார்பிமசோல்'], [5, 10, 20], 60, P.thyroid),
-  d('Methimazole', ['Thyrocab', 'Thiamazole', 'மெத்திமசோல்'], [5, 10], 60, P.thyroid),
-
-  // ---------- Pain / fever ----------
-  d(
-    'Paracetamol',
-    [
+export const DRUGS: DrugCatalogEntry[] = [
+  drug({
+    name: 'Paracetamol',
+    latinAliases: [
       'Dolo', 'Dolo 650', 'Crocin', 'Calpol', 'Pacimol', 'P 650', 'PCM', 'Acetaminophen', 'Febrex', 'Metacin',
       'paracetmol', 'parasitamol', 'paracitamol', 'parcetamol', 'paracetamal',
-      'பாராசிட்டமால்', 'பாராசிடமால்', 'டோலோ', 'குரோசின்', 'கால்பால்',
-      'ಪ್ಯಾರಸಿಟಮಾಲ್', 'ಡೋಲೋ',
     ],
-    [325, 500, 650, 1000],
-    4000,
-    P.pain,
-  ),
-  d('Ibuprofen', ['Brufen', 'Ibugesic', 'Advil', 'ibuprofin', 'ibu profen', 'இபுப்ரோஃபென்', 'புரூஃபென்'], [200, 400, 600], 2400, P.pain),
-  d('Diclofenac', ['Voveran', 'Voltaren', 'Dynapar', 'Diclo', 'Reactin', 'diclofenac sodium', 'diclofinac', 'diclophenac', 'டைக்ளோஃபெனாக்', 'வோவரான்'], [50, 75, 100], 150, P.painOnly),
-  d('Aceclofenac', ['Zerodol', 'Hifenac', 'Aceclo', 'Dolokind', 'aceclofinac', 'aceclophenac', 'அசிக்ளோஃபெனாக்', 'ஜீரோடால்'], [100, 200], 200, P.painOnly),
-  d('Naproxen', ['Naprosyn', 'Napra', 'naproxin', 'நாப்ராக்சென்'], [250, 500], 1000, P.painOnly),
-  d('Mefenamic Acid', ['Meftal', 'Meftal 500', 'Ponstan', 'mefenamic', 'மெஃப்டால்', 'மெஃபெனாமிக்'], [250, 500], 1500, P.pain),
-  d('Nimesulide', ['Nise', 'Nimulid', 'Nimek', 'nimesulid', 'நிமிசுலைட்', 'நைஸ்'], [100], 200, P.pain),
-  d('Etoricoxib', ['Etoshine', 'Nucoxia', 'Arcoxia', 'Etova', 'etoricoxibe', 'எட்டோரிகாக்சிப்'], [60, 90, 120], 120, P.painOnly),
-  d('Tramadol', ['Tramazac', 'Contramal', 'Ultracet', 'Tramadol HCl', 'ட்ரமடால்'], [50, 100], 400, P.painOnly),
-  d('Pregabalin', ['Pregabid', 'Lyrica', 'Pregalin', 'Pregastar', 'pregabaline', 'ப்ரீகபாலின்'], [50, 75, 150], 600, P.nerve),
-  d('Gabapentin', ['Gabapin', 'Gabantin', 'Neurontin', 'gaba pentin', 'காபாபென்டின்'], [100, 300, 400], 3600, P.nerve),
-  d('Thiocolchicoside', ['Myoril', 'Thiospas', 'Muscoril', 'thiocolchicosid', 'மயோரில்'], [4, 8], 16, P.muscle),
-  d('Chlorzoxazone', ['Parafon', 'Mobizox', 'மோபிசாக்ஸ்'], [250, 500], 3000, P.muscle),
-  d('Tizanidine', ['Tizan', 'Sirdalud', 'டிசானிடின்'], [2, 4], 36, P.muscle),
-  d('Colchicine', ['Zycolchin', 'Colchindon', 'கால்சிசின்'], [0.5], 1.8, P.gout),
-  d('Allopurinol', ['Zyloric', 'Ciploric', 'allopurinal', 'அலோபியூரினால்', 'சைலோரிக்'], [100, 300], 800, P.gout),
-  d('Febuxostat', ['Febutaz', 'Zurig', 'Febuget', 'febuxostate', 'ஃபெபுக்சோஸ்டாட்'], [40, 80], 120, P.gout),
-  d('Hydroxychloroquine', ['HCQS', 'HCQ', 'Hcqs 200', 'Plaquenil', 'hydroxy chloroquine', 'ஹைட்ராக்சிகுளோரோகுயின்'], [200, 300, 400], 400, P.arthritis),
-  d('Glucosamine', ['Jointace', 'Cartigen', 'glucosamin', 'குளுக்கோசமைன்'], [500, 750, 1500], 1500, P.joint),
-
-  // ---------- Antibiotics / anti-infectives ----------
-  d('Amoxicillin', ['Mox', 'Novamox', 'Amoxil', 'Amoxycillin', 'amoxicilin', 'amoxcillin', 'அமாக்சிசிலின்', 'மாக்ஸ்'], [250, 500], 3000, P.antibiotic),
-  d(
-    'Amoxicillin-Clavulanate',
-    ['Augmentin', 'Clavam', 'Moxikind CV', 'Amoxyclav', 'Mox CV', 'amoxiclav', 'co amoxiclav', 'ஆக்மென்டின்', 'கிளாவாம்'],
-    [375, 625, 1000],
-    2000,
-    P.antibiotic,
-  ),
-  d(
-    'Azithromycin',
-    ['Azithral', 'Azee', 'Zithromax', 'Aziwok', 'Azax', 'azithromicin', 'azithro', 'azitromycin', 'அசித்ரோமைசின்', 'அசித்ரால்', 'ಅಜಿತ್ರೊಮೈಸಿನ್'],
-    [250, 500],
-    500,
-    P.antibiotic,
-  ),
-  d('Clarithromycin', ['Claribid', 'Biaxin', 'clarithromicin', 'கிளாரித்ரோமைசின்'], [250, 500], 1000, P.antibiotic),
-  d('Cefixime', ['Taxim O', 'Zifi', 'Mahacef', 'Cefix', 'Topcef', 'cefexime', 'cefiksim', 'செஃபிக்சிம்', 'சிஃபி'], [100, 200, 400], 400, P.antibiotic),
-  d('Cefuroxime', ['Ceftum', 'Zocef', 'Supacef', 'cefuroxim', 'செஃபியூராக்சிம்', 'செஃப்டம்'], [125, 250, 500], 1000, P.antibiotic),
-  d('Cefpodoxime', ['Cepodem', 'Monocef O', 'Cefoprox', 'cefpodoxim', 'செஃப்போடாக்சிம்'], [100, 200], 400, P.antibiotic),
-  d('Cephalexin', ['Sporidex', 'Phexin', 'Cefalexin', 'cephalexine', 'செஃபலெக்சின்'], [250, 500], 4000, P.antibiotic),
-  d('Cefadroxil', ['Droxyl', 'Odoxil', 'செஃபட்ராக்சில்'], [500], 2000, P.antibiotic),
-  d('Ciprofloxacin', ['Ciplox', 'Cifran', 'Cipro', 'ciprofloxacine', 'ciprofloxin', 'சிப்ரோஃப்ளோக்சசின்', 'சிப்லாக்ஸ்'], [250, 500, 750], 1500, P.antibiotic),
-  d('Ofloxacin', ['Zenflox', 'Oflox', 'Zanocin', 'ofloxacine', 'ஓஃப்ளோக்சசின்'], [200, 400], 800, P.antibiotic),
-  d('Levofloxacin', ['Levoflox', 'Glevo', 'Loxof', 'Levomac', 'levofloxacine', 'லிவோஃப்ளோக்சசின்'], [250, 500, 750], 750, P.antibiotic),
-  d('Norfloxacin', ['Norflox', 'Norbactin', 'நார்ஃப்ளோக்சசின்'], [400], 800, P.antibiotic),
-  d('Doxycycline', ['Doxy 1', 'Doxt', 'Microdox', 'Doxy', 'doxicycline', 'doxycyclin', 'டாக்சிசைக்ளின்'], [100], 200, P.antibiotic),
-  d('Metronidazole', ['Flagyl', 'Metrogyl', 'Metron', 'metronidazol', 'மெட்ரோனிடசோல்', 'ஃபிளாஜில்', 'மெட்ரோஜில்'], [200, 400], 2000, P.antibiotic),
-  d('Tinidazole', ['Tiniba', 'Fasigyn', 'டினிடசோல்'], [300, 500], 2000, P.antibiotic),
-  d('Ornidazole', ['Ornof', 'Dazolic', 'ornidazol', 'ஆர்னிடசோல்'], [500], 1500, P.antibiotic),
-  d('Nitrofurantoin', ['Niftran', 'Martifur', 'Macrobid', 'nitrofurantoine', 'நைட்ரோஃபியூரன்டாயின்'], [50, 100], 400, P.antibiotic),
-  d('Linezolid', ['Lizolid', 'Linospan', 'Linox', 'லினெசோலிட்'], [600], 1200, P.antibiotic),
-  d('Cotrimoxazole', ['Septran', 'Bactrim', 'Septran DS', 'co trimoxazole', 'செப்ட்ரான்'], [480, 960], 1920, P.antibiotic),
-  d('Faropenem', ['Faronem', 'Farobact', 'ஃபாரோபெனம்'], [200, 300], 600, P.antibiotic),
-  d('Rifaximin', ['Rifagut', 'Xifaxan', 'ரிஃபாக்சிமின்'], [200, 400, 550], 1650, P.antibiotic),
-  d('Fluconazole', ['Forcan', 'Zocon', 'Flucos', 'flucanazole', 'ஃப்ளூகோனசோல்'], [50, 150, 200], 400, P.antifungal),
-  d('Itraconazole', ['Itaspor', 'Canditral', 'itraconazol', 'இட்ராகோனசோல்'], [100, 200], 400, P.antifungal),
-  d('Ketoconazole', ['Nizoral', 'Ketocip', 'Fungicide', 'கீட்டோகோனசோல்'], [200], 400, P.antifungal),
-  d('Terbinafine', ['Terbicip', 'Lamisil', 'டெர்பினாஃபின்'], [250], 250, P.antifungal),
-  d('Albendazole', ['Zentel', 'Bandy', 'Albenda', 'அல்பென்டசோல்', 'சென்டெல்'], [400], 800, P.worm),
-  d('Ivermectin', ['Ivecop', 'Ivermect', 'ivermectine', 'இவர்மெக்டின்'], [3, 6, 12], 24, P.worm),
-  d('Acyclovir', ['Zovirax', 'Acivir', 'Aciclovir', 'அசைக்ளோவிர்'], [200, 400, 800], 4000, P.antiviral),
-  d('Valacyclovir', ['Valcivir', 'Valtrex', 'வாலாசைக்ளோவிர்'], [500, 1000], 3000, P.antiviral),
-  d('Oseltamivir', ['Fluvir', 'Tamiflu', 'Antiflu', 'ஒசெல்டாமிவிர்'], [30, 75], 150, P.antiviral),
-
-  // ---------- Stomach / acidity ----------
-  d(
-    'Pantoprazole',
-    [
+    indicSpellings: [
+      // Tamil
+      'பாராசிட்டமால்', 'பாராசிடமால்', 'பாரசிட்டமால்', 'பாரசிடமால்', 'டோலோ', 'குரோசின்', 'கால்பால்',
+      // Devanagari
+      'पैरासिटामोल', 'पैरासीटामोल', 'पेरासिटामोल', 'डोलो', 'क्रोसिन', 'कैलपोल',
+      // Kannada
+      'ಪ್ಯಾರಸಿಟಮಾಲ್', 'ಪ್ಯಾರಾಸಿಟಮಾಲ್', 'ಪ್ಯಾರಸಿಟಮೋಲ್', 'ಡೋಲೋ', 'ಕ್ರೋಸಿನ್', 'ಕ್ಯಾಲ್ಪೋಲ್',
+    ],
+    strengthsMg: [325, 500, 650, 1000],
+    maxDailyMg: 4000,
+    purpose: P.pain,
+  }),
+  drug({
+    name: 'Amlodipine',
+    latinAliases: [
+      'Amlong', 'Stamlo', 'Amlodac', 'Amlokind', 'Amlip', 'Amlopres', 'Norvasc',
+      'amlo dipine', 'amlodepin', 'amlodipin', 'amladipine', 'amlodapine',
+    ],
+    indicSpellings: [
+      // Tamil
+      'அம்லோடிபின்', 'ஆம்லோடிபின்', 'அம்லோடிபைன்', 'அம்லாங்', 'ஸ்டாம்லோ',
+      // Devanagari
+      'एम्लोडिपिन', 'एम्लोडिपीन', 'अम्लोडिपिन', 'अम्लोडिपीन', 'एमलोडिपिन', 'एम्लोंग', 'स्टैमलो',
+      // Kannada
+      'ಅಮ್ಲೋಡಿಪಿನ್', 'ಆಮ್ಲೋಡಿಪಿನ್', 'ಅಮ್ಲೋಡಿಪೈನ್', 'ಅಮ್ಲಾಂಗ್', 'ಸ್ಟಾಮ್ಲೋ',
+    ],
+    strengthsMg: [2.5, 5, 10],
+    maxDailyMg: 10,
+    purpose: P.bp,
+  }),
+  drug({
+    name: 'Metformin',
+    latinAliases: [
+      'Glycomet', 'Glyciphage', 'Obimet', 'Gluformin', 'Glucophage', 'Metlong',
+      'met forming', 'metformine', 'metphormin', 'metformin sr', 'metfor min',
+    ],
+    indicSpellings: [
+      // Tamil
+      'மெட்ஃபார்மின்', 'மெட்பார்மின்', 'மெட் பார்மின்', 'மெட்ஃபார்மீன்', 'கிளைகோமெட்',
+      // Devanagari
+      'मेटफॉर्मिन', 'मेटफोर्मिन', 'मेटफॉरमिन', 'ग्लाइकोमेट', 'ग्लायकोमेट',
+      // Kannada
+      'ಮೆಟ್ಫಾರ್ಮಿನ್', 'ಮೆಟ್‌ಫಾರ್ಮಿನ್', 'ಮೆಟ್ ಫಾರ್ಮಿನ್', 'ಗ್ಲೈಕೋಮೆಟ್',
+    ],
+    strengthsMg: [250, 500, 850, 1000],
+    maxDailyMg: 2550,
+    purpose: P.sugar,
+  }),
+  drug({
+    name: 'Telmisartan',
+    latinAliases: [
+      'Telma', 'Telmikind', 'Telsar', 'Telvas', 'Telpres', 'Telmisat',
+      'telmi sartan', 'telmisarten', 'telmisartin',
+    ],
+    indicSpellings: [
+      // Tamil
+      'டெல்மிசார்டன்', 'டெல்மிசார்ட்டன்', 'டெல்மா',
+      // Devanagari
+      'टेल्मीसार्टन', 'टेल्मिसार्टन', 'टेलमीसार्टन', 'टेल्मा',
+      // Kannada
+      'ಟೆಲ್ಮಿಸಾರ್ಟನ್', 'ಟೆಲ್ಮೀಸಾರ್ಟನ್', 'ಟೆಲ್ಮಾ',
+    ],
+    strengthsMg: [20, 40, 80],
+    maxDailyMg: 80,
+    purpose: P.bp,
+  }),
+  drug({
+    name: 'Atorvastatin',
+    latinAliases: [
+      'Lipitor', 'Atorva', 'Storvas', 'Atocor', 'Tonact', 'Aztor', 'Atorlip', 'Lipvas',
+      'atorvastin', 'atorva statin', 'atorvastatine', 'atrovastatin',
+    ],
+    indicSpellings: [
+      // Tamil
+      'அடோர்வாஸ்டாடின்', 'அட்டோர்வாஸ்டாட்டின்', 'அடோர்வா', 'லிப்பிட்டார்',
+      // Devanagari
+      'एटोरवास्टेटिन', 'अटोरवास्टेटिन', 'एटॉरवास्टेटिन', 'एटोर्वास्टैटिन', 'एटोर्वा', 'लिपिटर',
+      // Kannada
+      'ಅಟೋರ್ವಾಸ್ಟಾಟಿನ್', 'ಅಟೋರ್ವಸ್ಟಾಟಿನ್', 'ಅಟೋರ್ವಾ', 'ಲಿಪಿಟರ್',
+    ],
+    strengthsMg: [10, 20, 40, 80],
+    maxDailyMg: 80,
+    purpose: P.chol,
+  }),
+  drug({
+    name: 'Pantoprazole',
+    latinAliases: [
       'Pan', 'Pan 40', 'Pantocid', 'Pantop', 'Pan D', 'Pantodac', 'Nupenta',
       'pantaprazole', 'panto prazole', 'pantoprazol',
-      'பான்டோப்ரஸோல்', 'பான்டோப்ரசோல்', 'பான் 40', 'பான்டோசிட்', 'ಪ್ಯಾಂಟೊಪ್ರಜೋಲ್',
     ],
-    [20, 40],
-    80,
-    P.acid,
-  ),
-  d('Omeprazole', ['Omez', 'Ocid', 'Omee', 'omeprazol', 'omiprazole', 'ஒமிப்ரஸோல்', 'ஓமெஸ்'], [10, 20, 40], 80, P.acid),
-  d('Rabeprazole', ['Rablet', 'Razo', 'Rabekind', 'Happi', 'Cyra', 'Veloz', 'rabiprazole', 'rabeprazol', 'ராபிப்ரஸோல்', 'ராசோ'], [10, 20], 40, P.acid),
-  d('Esomeprazole', ['Nexpro', 'Esoz', 'Raciper', 'Nexium', 'esomeprazol', 'எசோமிப்ரஸோல்'], [20, 40], 80, P.acid),
-  d('Lansoprazole', ['Lanzol', 'Lan', 'lansoprazol', 'லான்சோப்ரஸோல்'], [15, 30], 60, P.acid),
-  d('Ranitidine', ['Rantac', 'Aciloc', 'Zinetac', 'Histac', 'ranitidin', 'ரானிடிடின்', 'ரான்டாக்'], [150, 300], 300, P.acid),
-  d('Famotidine', ['Famocid', 'Topcid', 'Facid', 'famotidin', 'ஃபமோடிடின்'], [20, 40], 80, P.acid),
-  d('Sucralfate', ['Sucrafil', 'Sparacid', 'சுக்ரால்ஃபேட்'], [500, 1000], 4000, P.acid),
-  d('Domperidone', ['Domstal', 'Vomistop', 'Motinorm', 'domperidon', 'டோம்பெரிடோன்', 'டோம்ஸ்டால்'], [10], 30, P.vomit),
-  d('Ondansetron', ['Emeset', 'Ondem', 'Vomikind', 'Zofran', 'ondansetrone', 'ondensetron', 'ஒன்டான்செட்ரான்', 'எமிசெட்'], [4, 8], 24, P.vomit),
-  d('Metoclopramide', ['Perinorm', 'Reglan', 'Maxolon', 'பெரிநார்ம்'], [10], 30, P.vomit),
-  d('Itopride', ['Ganaton', 'Itoprid', 'Itoflux', 'இட்டோப்ரைட்'], [50, 150], 150, P.acid),
-  d('Levosulpiride', ['Levosiz', 'Sulpitac', 'levo sulpiride', 'லிவோசல்பிரைட்'], [25, 75], 75, P.acid),
-  d('Dicyclomine', ['Cyclopam', 'Meftal Spas', 'Colimex', 'dicyclomin', 'சைக்ளோபாம்'], [10, 20], 160, P.stomach),
-  d('Drotaverine', ['Drotin', 'Doverin', 'drotaverin', 'ட்ரோட்டின்'], [40, 80], 240, P.stomach),
-  d('Hyoscine Butylbromide', ['Buscopan', 'hyoscine', 'பஸ்கோபான்'], [10], 60, P.stomach),
-  d('Mebeverine', ['Colospa', 'Mebarid', 'mebeverin', 'கொலோஸ்பா'], [135, 200], 405, P.stomach),
-  d('Loperamide', ['Imodium', 'Eldoper', 'Lopamide', 'loperamid', 'லோபராமைட்'], [2], 16, P.motion),
-  d('Racecadotril', ['Redotil', 'Racigyl', 'racecadotrile', 'ரெடோட்டில்'], [100], 300, P.motion),
-  d('Bisacodyl', ['Dulcolax', 'Bisalax', 'Gerbisa', 'டல்கோலாக்ஸ்'], [5], 15, P.constipation),
-  d('Ursodeoxycholic Acid', ['Udiliv', 'Ursocol', 'Ursodiol', 'ursodeoxycholic', 'udca', 'உடிலிவ்'], [150, 300], 1200, P.liver),
-
-  // ---------- Allergy / respiratory ----------
-  d(
-    'Cetirizine',
-    ['Cetzine', 'Okacet', 'Alerid', 'Zyrtec', 'Cetcip', 'citrizine', 'cetrizine', 'setrizine', 'citirizine', 'செட்டிரிசின்', 'செட்ரிசின்', 'ஒகாசெட்', 'ಸೆಟಿರಿಜಿನ್'],
-    [5, 10],
-    10,
-    P.allergy,
-  ),
-  d(
-    'Levocetirizine',
-    ['Levocet', 'Teczine', 'Xyzal', 'LCZ', 'Levorid', 'levocetrizine', 'levo cetirizine', 'levocitrizine', 'லிவோசெட்டிரிசின்', 'லிவோசெட்'],
-    [5],
-    10,
-    P.allergy,
-  ),
-  d('Fexofenadine', ['Allegra', 'Fexova', 'Altiva', 'fexofenadin', 'fexo fenadine', 'அலெக்ரா', 'ஃபெக்சோஃபெனடின்'], [120, 180], 180, P.allergy),
-  d('Loratadine', ['Lorfast', 'Alaspan', 'Claritin', 'loratidine', 'லோராடடின்'], [10], 10, P.allergy),
-  d('Desloratadine', ['Deslor', 'Aerius', 'Dazit', 'desloratidine', 'டெஸ்லோராடடின்'], [5], 5, P.allergy),
-  d('Bilastine', ['Bilasure', 'Billast', 'Bilaxten', 'பிலாஸ்டின்'], [20], 20, P.allergy),
-  d('Chlorpheniramine', ['CPM', 'Piriton', 'chlorphenamine', 'chlorpheniramine maleate', 'பிரிடான்'], [2, 4], 24, P.allergy),
-  d('Hydroxyzine', ['Atarax', 'Hizine', 'hydroxizine', 'அடராக்ஸ்'], [10, 25], 100, P.allergy),
-  d(
-    'Montelukast',
-    ['Montair', 'Montek', 'Romilast', 'Telekast', 'Singulair', 'montelukas', 'montilukast', 'montelucast', 'மான்டெலுகாஸ்ட்', 'மான்டேர்'],
-    [4, 5, 10],
-    10,
-    P.asthma,
-  ),
-  d('Salbutamol', ['Asthalin', 'Ventolin', 'Albuterol', 'salbutamole', 'சால்புடமால்', 'அஸ்தலின்'], [2, 4], 32, P.asthma),
-  d('Doxofylline', ['Doxolin', 'Doxobid', 'Synasma', 'doxophylline', 'டாக்சோஃபிலின்'], [400], 1200, P.asthma),
-  d('Theophylline', ['Theo Asthalin', 'Deriphyllin', 'Unicontin', 'theophyline', 'டெரிஃபிலின்'], [100, 200, 300, 400], 900, P.asthma),
-  d('Ambroxol', ['Mucolite', 'Ambrodil', 'Mucosolvan', 'ambroxole', 'அம்ப்ராக்சால்'], [30, 75], 120, P.cough),
-  d('Acetylcysteine', ['Mucinac', 'Fluimucil', 'NAC', 'மியூசினாக்'], [200, 600], 1200, P.cough),
-  d('Prednisolone', ['Wysolone', 'Omnacortil', 'Predmet', 'prednisolon', 'prednisalone', 'ப்ரெட்னிசோலோன்', 'வைசோலோன்'], [5, 10, 20, 40], 60, P.steroid),
-  d('Methylprednisolone', ['Medrol', 'Depopred', 'methyl prednisolone', 'மெட்ரால்'], [4, 8, 16], 48, P.steroid),
-  d('Dexamethasone', ['Decadron', 'Dexona', 'dexamethason', 'டெக்சாமெத்தசோன்', 'டெக்சோனா'], [0.5, 4, 6], 16, P.steroid),
-  d('Deflazacort', ['Defcort', 'Dezacor', 'Deflaz', 'டெஃப்கார்ட்'], [6, 12, 30], 90, P.steroid),
-
-  // ---------- Vitamins / supplements ----------
-  d(
-    'Vitamin D3',
-    ['Cholecalciferol', 'Uprise D3', 'Calcirol', 'D Rise', 'Tayo', 'Arachitol', 'vitamin d', 'vit d3', 'vitamin d three', 'வைட்டமின் டி3', 'வைட்டமின் டி'],
-    [1000, 2000, 60000],
-    60000,
-    P.vitD,
-  ),
-  d('Calcitriol', ['Rocaltrol', 'Gemcal Plus', 'Calcitrol', 'கால்சிட்ரியால்'], [0.25, 0.5], 1, P.vitD),
-  d(
-    'Calcium Carbonate',
-    ['Shelcal', 'Calcimax', 'Cipcal', 'Gemcal', 'calcium', 'calcium tablet', 'shellcal', 'calcium d3', 'கால்சியம்', 'ஷெல்கால்'],
-    [250, 500, 1000],
-    2500,
-    P.calcium,
-  ),
-  d(
-    'Methylcobalamin',
-    ['Mecobalamin', 'Nurokind', 'Methycobal', 'Mecobal', 'vitamin b12', 'b12', 'methyl cobalamin', 'Nervmax', 'மெத்தில்கோபாலமின்', 'நியூரோகைன்ட்'],
-    [500, 1500],
-    3000,
-    P.b12,
-  ),
-  d('Vitamin B Complex', ['Becosules', 'Neurobion', 'Becozinc', 'b complex', 'Polybion', 'becosule', 'பிகோசூல்ஸ்', 'நியூரோபியான்'], [], 0, P.vitamin),
-  d('Multivitamin', ['Zincovit', 'Supradyn', 'Revital', 'A to Z', 'Becadexamin', 'multi vitamin', 'சிங்கோவிட்', 'மல்டிவைட்டமின்'], [], 0, P.vitamin),
-  d('Folic Acid', ['Folvite', 'Folinz', 'folic', 'ஃபோலிக் ஆசிட்', 'ஃபோல்வைட்'], [1, 5], 5, P.folic),
-  d('Ferrous Ascorbate', ['Orofer', 'Livogen', 'Fefol', 'Autrin', 'iron tablet', 'ferrous sulphate', 'iron', 'Dexorange', 'இரும்புச்சத்து', 'ஓரோஃபர்'], [60, 100, 200], 200, P.iron),
-  d('Vitamin C', ['Limcee', 'Celin', 'Ascorbic Acid', 'vit c', 'வைட்டமின் சி', 'லிம்சி'], [500, 1000], 2000, P.vitamin),
-  d('Vitamin E', ['Evion', 'Tocopherol', 'evion 400', 'இவியான்'], [200, 400], 1000, P.vitamin),
-  d('Zinc', ['Zinconia', 'Zinc Sulphate', 'Zincofer', 'ஜிங்க்'], [20, 50], 50, P.vitamin),
-  d('Magnesium', ['Magnesium Oxide', 'Mag Cap', 'மெக்னீசியம்'], [250, 400], 400, P.vitamin),
-
-  // ---------- Nervous system / others ----------
-  d('Alprazolam', ['Alprax', 'Restyl', 'Alzolam', 'alprazolum', 'அல்ப்ராசோலம்', 'அல்ப்ராக்ஸ்'], [0.25, 0.5, 1], 4, P.sleep),
-  d('Clonazepam', ['Clonotril', 'Rivotril', 'Lonazep', 'Petril', 'clonazipam', 'குளோனாசிபாம்'], [0.25, 0.5, 1, 2], 4, P.sleep),
-  d('Lorazepam', ['Ativan', 'Larpose', 'லோராசிபாம்'], [1, 2], 6, P.sleep),
-  d('Zolpidem', ['Zolfresh', 'Nitrest', 'Ambien', 'சோல்பிடெம்'], [5, 10], 10, P.sleep),
-  d('Amitriptyline', ['Tryptomer', 'Amitone', 'Sarotena', 'amitriptylin', 'amitryptiline', 'அமிட்ரிப்டைலின்'], [10, 25, 50], 150, P.mood),
-  d('Nortriptyline', ['Sensival', 'Primox', 'நார்ட்ரிப்டைலின்'], [10, 25], 150, P.nerve),
-  d('Escitalopram', ['Nexito', 'Cipralex', 'Stalopam', 'Rexipra', 'escitalopram oxalate', 'எசிடலோப்ராம்', 'நெக்சிட்டோ'], [5, 10, 20], 20, P.mood),
-  d('Sertraline', ['Serta', 'Daxid', 'Zoloft', 'sertralin', 'செர்ட்ராலின்'], [25, 50, 100], 200, P.mood),
-  d('Fluoxetine', ['Fludac', 'Prodep', 'Prozac', 'fluoxetin', 'ஃப்ளூக்செட்டின்'], [10, 20, 40], 80, P.mood),
-  d('Betahistine', ['Vertin', 'Betavert', 'Vergo', 'betahistin', 'பீட்டாஹிஸ்டின்', 'வெர்ட்டின்'], [8, 16, 24], 48, P.vertigo),
-  d('Cinnarizine', ['Stugeron', 'Vertigon', 'cinarizine', 'ஸ்டுஜெரான்'], [25, 75], 225, P.vertigo),
-  d('Prochlorperazine', ['Stemetil', 'Emidoxyn', 'prochlorperazin', 'ஸ்டெமெட்டில்'], [5], 30, P.vertigo),
-  d('Tamsulosin', ['Urimax', 'Veltam', 'Contiflo', 'Flomax', 'tamsulosine', 'tamsulocin', 'டாம்சுலோசின்', 'யூரிமாக்ஸ்'], [0.4], 0.8, P.prostate),
-  d('Silodosin', ['Silodal', 'Rapilif', 'சிலோடோசின்'], [4, 8], 8, P.prostate),
-  d('Finasteride', ['Finast', 'Finpecia', 'Proscar', 'ஃபினாஸ்டெரைட்'], [1, 5], 5, P.prostate),
-  d('Levetiracetam', ['Levipil', 'Keppra', 'Levera', 'levetiracetum', 'லெவிடிராசெட்டம்', 'லெவிபில்'], [250, 500, 750, 1000], 3000, P.fits),
-  d('Phenytoin', ['Eptoin', 'Dilantin', 'phenytoine', 'ஃபெனிடாயின்', 'எப்டாயின்'], [50, 100, 300], 600, P.fits),
-  d('Sodium Valproate', ['Valparin', 'Encorate', 'Depakote', 'valproate', 'divalproex', 'வால்பரின்'], [200, 300, 500], 3000, P.fits),
-  d('Carbamazepine', ['Tegretol', 'Mazetol', 'Zeptol', 'carbamazepin', 'டெக்ரிடால்'], [100, 200, 400], 1600, P.fits),
-  d('Tranexamic Acid', ['Pause', 'Trapic', 'Texid', 'tranexamic', 'பாஸ்', 'ட்ரனெக்சாமிக்'], [250, 500], 3900, P.bleed),
-  d('Norethisterone', ['Primolut N', 'Regestrone', 'Noristerat', 'norethisteron', 'ப்ரைமோலட்'], [5, 10], 30, P.hormone),
+    indicSpellings: [
+      // Tamil
+      'பான்டோப்ரஸோல்', 'பான்டோப்ரசோல்', 'பான்டோப்ராசோல்', 'பான்டோசிட்', 'பான் 40',
+      // Devanagari
+      'पैंटोप्राजोल', 'पेंटोप्राजोल', 'पैन्टोप्राज़ोल', 'पैंटोसिड', 'पैन 40',
+      // Kannada
+      'ಪ್ಯಾಂಟೊಪ್ರಜೋಲ್', 'ಪ್ಯಾಂಟೋಪ್ರಜೋಲ್', 'ಪ್ಯಾಂಟೊಸಿಡ್',
+    ],
+    strengthsMg: [20, 40],
+    maxDailyMg: 80,
+    purpose: P.acid,
+  }),
+  drug({
+    name: 'Cetirizine',
+    latinAliases: [
+      'Okacet', 'Cetzine', 'Alerid', 'Zyrtec', 'Cetcip',
+      'citrizine', 'cetrizine', 'setrizine', 'citirizine', 'cetirizin',
+    ],
+    indicSpellings: [
+      // Tamil
+      'செட்டிரிசின்', 'செட்ரிசின்', 'செடிரிசின்', 'ஒகாசெட்', 'செட்சின்',
+      // Devanagari
+      'सिटिरीज़िन', 'सेटिरीज़िन', 'सिट्रिज़िन', 'सेटिरिजिन', 'सिटिरिजिन', 'ओकासेट', 'सेटज़िन',
+      // Kannada
+      'ಸೆಟಿರಿಜಿನ್', 'ಸೆಟಿರಿಜೀನ್', 'ಸಿಟಿರಿಜಿನ್', 'ಒಕಾಸೆಟ್',
+    ],
+    strengthsMg: [5, 10],
+    maxDailyMg: 10,
+    purpose: P.allergy,
+  }),
+  drug({
+    name: 'Azithromycin',
+    latinAliases: [
+      'Azee', 'Azithral', 'Zithromax', 'Aziwok', 'Azax',
+      'azithromicin', 'azithro', 'azitromycin',
+    ],
+    indicSpellings: [
+      // Tamil
+      'அசித்ரோமைசின்', 'அஸித்ரோமைசின்', 'அசித்ரால்', 'அஸீ',
+      // Devanagari
+      'एज़िथ्रोमाइसिन', 'एजिथ्रोमाइसिन', 'अज़िथ्रोमाइसिन', 'अजिथ्रोमाइसिन', 'एज़ी', 'एज़िथ्रल',
+      // Kannada
+      'ಅಜಿತ್ರೊಮೈಸಿನ್', 'ಅಝಿತ್ರೊಮೈಸಿನ್', 'ಅಜಿತ್ರಲ್',
+    ],
+    strengthsMg: [250, 500],
+    maxDailyMg: 500,
+    purpose: P.antibiotic,
+  }),
+  drug({
+    name: 'Amoxicillin',
+    latinAliases: [
+      'Mox', 'Novamox', 'Amoxil', 'Amoxycillin',
+      'amoxicilin', 'amoxcillin', 'amoxycilin',
+    ],
+    indicSpellings: [
+      // Tamil
+      'அமாக்சிசிலின்', 'அமொக்சிசிலின்', 'அமாக்ஸிசிலின்', 'மாக்ஸ்',
+      // Devanagari
+      'एमोक्सिसिलिन', 'अमोक्सिसिलिन', 'एमॉक्सिसिलिन', 'मॉक्स',
+      // Kannada
+      'ಅಮೋಕ್ಸಿಸಿಲಿನ್', 'ಅಮಾಕ್ಸಿಸಿಲಿನ್', 'ಮಾಕ್ಸ್',
+    ],
+    strengthsMg: [250, 500],
+    maxDailyMg: 3000,
+    purpose: P.antibiotic,
+  }),
+  drug({
+    name: 'Glimepiride',
+    latinAliases: [
+      'Amaryl', 'Glimy', 'Glimestar', 'Glimisave',
+      'glimipride', 'glimepride', 'glimiperide', 'glimperide',
+    ],
+    indicSpellings: [
+      // Tamil
+      'கிளிமிபிரைட்', 'கிளைமிபிரைட்', 'கிளிமெபிரைட்', 'கிளிமைபிரைட்', 'அமாரில்',
+      // Devanagari
+      'ग्लिमेपिराइड', 'ग्लिमीपिराइड', 'ग्लाइमेपिराइड', 'ग्लिमेप्राइड', 'अमारिल',
+      // Kannada
+      'ಗ್ಲಿಮೆಪಿರೈಡ್', 'ಗ್ಲಿಮಿಪಿರೈಡ್', 'ಅಮಾರಿಲ್',
+    ],
+    lookalikes: ['glyburide', 'glibenclamide', 'gliclazide', 'glipizide'],
+    strengthsMg: [0.5, 1, 2, 3, 4],
+    maxDailyMg: 8,
+    purpose: P.sugar,
+  }),
 ];
 
-/** Unit the strength numbers are in, when not mg. */
-export const DRUG_UNITS: Record<string, DrugUnit> = {
-  Levothyroxine: 'mcg',
-  Methylcobalamin: 'mcg',
-  Calcitriol: 'mcg',
-  'Vitamin D3': 'IU',
-};
+/** Canonical names of the 10 supported primary-care medicines. */
+export const CANONICAL_DRUG_NAMES = DRUGS.map((entry) => entry.name);
+
+/** Unit the strength numbers are in, when not mg (all 10 primary-care drugs are mg). */
+export const DRUG_UNITS: Record<string, DrugUnit> = {};
 
 export function unitOf(name: string): DrugUnit {
   return DRUG_UNITS[name] ?? 'mg';
@@ -470,6 +292,16 @@ export function unitOf(name: string): DrugUnit {
 const BY_NAME = new Map(DRUGS.map((x) => [x.name.toLowerCase(), x]));
 
 /** Exact (case-insensitive) lookup by canonical name. */
-export function drugByName(name: string): DrugEntry | undefined {
+export function drugByName(name: string): DrugCatalogEntry | undefined {
   return BY_NAME.get(name.trim().toLowerCase());
+}
+
+/** Localized one-line purpose for a canonical medicine name. */
+export function purposeOf(name: string, lang: Lang): string | undefined {
+  const entry = drugByName(name);
+  if (!entry) return undefined;
+  if (lang === 'hi') return entry.purposeHi;
+  if (lang === 'kn') return entry.purposeKn;
+  if (lang === 'en') return entry.purposeEn;
+  return entry.purposeTa;
 }
