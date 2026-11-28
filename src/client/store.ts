@@ -42,8 +42,16 @@ const later = (ms: number, f: () => void) => {
   setTimeout(() => e === epoch && f(), ms);
 };
 
+/** A patient-side failure shown above the ask bar, with an optional retry of the same step. */
+export interface PatientError {
+  text: string;
+  retry?: () => void;
+}
+
 interface State {
   config: ProviderConfig;
+  /** True once GET /api/config has answered (controls stay disabled until then). */
+  configLoaded: boolean;
   lang: DemoLang;
 
   // doctor
@@ -56,6 +64,8 @@ interface State {
   /** Holding ● Fix ('fix') or "+ say a medicine" ('add'). */
   fixing: FixMode | null;
   doctorError: string | null;
+  /** The brain failed on the visit transcript: the thinking screen shows "Couldn't read that" + retry. */
+  parseFailed: boolean;
 
   // patient
   messages: ChatMessage[];
@@ -63,6 +73,7 @@ interface State {
   sentVisit: Utterance | null;
   patientRec: PatientRec | null;
   patientWords: Word[];
+  patientError: PatientError | null;
 
   // follow-up agent
   clock: number;
@@ -79,6 +90,8 @@ interface State {
   setPlan(p: Plan | null): void;
   setFixing(f: FixMode | null): void;
   setDoctorError(e: string | null): void;
+  setParseFailed(f: boolean): void;
+  setPatientError(e: PatientError | null): void;
   cancelVisit(): void;
   updateMedicine(id: string, patch: Partial<MedicineCard>): void;
   pickCandidate(id: string, candidate: string): void;
@@ -106,11 +119,13 @@ const initial = () => ({
   plan: null as Plan | null,
   fixing: null as FixMode | null,
   doctorError: null as string | null,
+  parseFailed: false,
   messages: [] as ChatMessage[],
   sentPlan: null as Plan | null,
   sentVisit: null as Utterance | null,
   patientRec: null as PatientRec | null,
   patientWords: [] as Word[],
+  patientError: null as PatientError | null,
   clock: VISIT_AT,
   doses: [] as DoseEvent[],
   flags: [] as Flag[],
@@ -123,11 +138,12 @@ function splitCandidate(c: string): { name: string; strengthMg: number | null } 
 }
 
 export const useStore = create<State>((set, get) => ({
-  config: { stt: null, tts: null, llm: null },
+  config: { stt: null, llm: null, ready: false, missing: [] },
+  configLoaded: false,
   lang: 'ta',
   ...initial(),
 
-  setConfig: (config) => set({ config }),
+  setConfig: (config) => set({ config, configLoaded: true }),
   setLang: (lang) => {
     const switched = patientFor(lang).id !== patientFor(get().lang).id;
     if (switched) {
@@ -137,13 +153,15 @@ export const useStore = create<State>((set, get) => ({
   },
   setTab: (tab) => set({ tab }),
   setPhase: (phase) => set({ phase }),
-  startListening: (source) => set({ phase: 'listening', source, words: [], visit: null, plan: null, doctorError: null, tab: 'today' }),
+  startListening: (source) => set({ phase: 'listening', source, words: [], visit: null, plan: null, doctorError: null, parseFailed: false, tab: 'today' }),
   setWords: (words) => set({ words }),
   setVisit: (visit) => set({ visit }),
   setPlan: (plan) => set({ plan }),
   setFixing: (fixing) => set({ fixing }),
   setDoctorError: (doctorError) => set({ doctorError }),
-  cancelVisit: () => set({ phase: 'idle', source: null, words: [], visit: null, plan: null, fixing: null }),
+  setParseFailed: (parseFailed) => set({ parseFailed }),
+  setPatientError: (patientError) => set({ patientError }),
+  cancelVisit: () => set({ phase: 'idle', source: null, words: [], visit: null, plan: null, fixing: null, parseFailed: false }),
 
   updateMedicine: (id, patch) =>
     set((s) => (s.plan ? { plan: { ...s.plan, medicines: s.plan.medicines.map((m) => (m.id === id ? { ...m, ...patch } : m)) } } : s)),

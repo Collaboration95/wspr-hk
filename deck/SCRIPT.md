@@ -5,7 +5,7 @@ Files: `index.html` (self-contained deck), `sollu-deck.pdf`, `sheet.png`. Source
 pitch-deck skill: `node ~/.claude/skills/pitch-deck/scripts/export.mjs deck`, then copy `deck/out/deck.pdf` over
 `sollu-deck.pdf` and `deck/out/sheet.png` over `sheet.png`.
 
-Phone screenshots in `src/assets/shots/` are captured from the running app (keyless server, rule parser, Tamil
+Phone screenshots in `src/assets/shots/` are captured from the running app (rule parser, Tamil
 script, silent headless Chromium).
 
 ## 0 · Sollu (done by 0:15)
@@ -50,13 +50,14 @@ slip. The buyer is the small-clinic doctor, who has two minutes a patient and re
 
 ## 6 · What it depends on (by 2:40)
 Speech-to-text is ElevenLabs Scribe v2: code-mixed Tamil, Hindi and Kannada with word timestamps, at $0.22–0.40 an
-audio hour, so about one rupee per two-minute visit. That is our estimate. If it gets costly or goes down, the same
-/api/stt route falls to OpenAI transcription, then the browser's free speech recognition (no timestamps). If an
-OpenAI key is set, gpt-5-mini with structured outputs parses the plan, constrained to our ten drugs, and the rule
-parser fills any gaps; that is well under half a rupee a visit. With no key, the rule parser does everything
-offline for free. The patient only hears the doctor's own clips, so there is no text-to-speech bill and no TTS
-risk. The clinical risk is a wrong drug: ten drugs plus brand names only, an amber card for near-misses, and the
-doctor confirms every card. The whole app runs with `docker compose up` and no keys.
+audio hour, so about one rupee per two-minute visit. That is our estimate. OpenAI gpt-5-mini with structured
+outputs parses the plan, constrained to our ten drugs, and our rule checks validate it: well under half a rupee a
+visit. Both keys are required; there is no degraded mode. If ElevenLabs goes down, a visit can't start, and since
+speech-to-text sits behind one route, OpenAI or Sarvam can replace it with a config change. If OpenAI fails, the
+doctor sees "try again", and nothing reaches the patient unconfirmed. The patient only hears the doctor's own
+clips, so there is no text-to-speech bill and no TTS risk. The clinical risk is a wrong drug: ten drugs plus brand
+names only, an amber card for near-misses, and the doctor confirms every card. Without keys, `docker compose up`
+still opens the app and shows "key not set".
 
 ## 7 · Launch (by 3:00)
 A three-month pilot in ten Tamil Nadu GP and diabetes clinics, about 2,000 patients. Months four to six, Bengaluru
@@ -70,7 +71,7 @@ without checking. So every card needs a tap, and we audit 5%.
 Medicine time, in the doctor's voice. Thank you.
 
 ## If you're running long
-Skip the "why voice" sentence on slide 3 and the OpenAI-parsing sentence on slide 6. Never skip slide 6's fallback
+Skip the "why voice" sentence on slide 3 and the OpenAI-parsing sentence on slide 6. Never skip slide 6's "if it is down"
 line or slide 7's risk line: they answer two rubric items.
 
 ## Likely questions

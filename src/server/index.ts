@@ -9,8 +9,7 @@ import {
   createIpRateLimiter,
   getCachedElevenLabsBudget,
 } from './creditGuard';
-import { env } from './env';
-import { llmProvider } from './providers/llm';
+import { env, has, missingKeys } from './env';
 import { parseSttLang, sttProvider, transcribe } from './providers/stt';
 
 export interface ExtendedProviderConfig extends ProviderConfig {
@@ -25,10 +24,12 @@ export interface ExtendedProviderConfig extends ProviderConfig {
 
 export function providerConfig(): ExtendedProviderConfig {
   const budget = getCachedElevenLabsBudget();
+  const missing = missingKeys();
   return {
     stt: sttProvider(),
-    tts: null,
-    llm: llmProvider(),
+    llm: has('OPENAI_API_KEY') ? 'openai' : null,
+    ready: missing.length === 0,
+    missing,
     sttBudget: budget
       ? {
           used: budget.characterCount,
@@ -50,7 +51,7 @@ export async function createApp(): Promise<express.Express> {
 
   const sttRateLimiter = createIpRateLimiter();
 
-  const notSet = (res: Response) => res.status(501).json({ error: 'key not set' });
+  const notSet = (res: Response) => res.status(503).json({ error: 'key not set', missing: ['ELEVENLABS_API_KEY'] });
   const failed = (res: Response, where: string, e: unknown) => {
     const msg = e instanceof Error ? e.message : String(e);
     console.error(`[${where}] ${msg}`);
@@ -59,10 +60,9 @@ export async function createApp(): Promise<express.Express> {
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
-  app.get('/api/config', async (_req, res) => {
-    if (env('ELEVENLABS_API_KEY')) {
-      await checkElevenLabsBudget();
-    }
+  // Read at boot by the client to decide the "key not set" banner and which controls are enabled.
+  // Never calls out: the credit budget is checked on each /api/stt call and reported here once known.
+  app.get('/api/config', (_req, res) => {
     res.json(providerConfig());
   });
 
@@ -121,8 +121,7 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Mount brain router unconditionally: uses OpenAI structured outputs when keyed (and BRAIN !== 'rules'),
-  // otherwise falls back cleanly to the rule-based parser/classifier/Q&A (never 501).
+  // Brain: OpenAI structured outputs only. 503 "key not set" without OPENAI_API_KEY, 502 on an OpenAI error.
   app.use('/api', brainRouter);
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'not found' }));

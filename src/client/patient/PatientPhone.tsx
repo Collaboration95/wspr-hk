@@ -25,7 +25,19 @@ function AskBar() {
   const rec = useStore((s) => s.patientRec);
   const sent = useStore((s) => !!s.sentPlan);
   const checkIn = useStore((s) => s.doses.some((d) => d.status === 'asked'));
+  const ready = useStore((s) => s.config.ready);
+  const err = useStore((s) => s.patientError);
   const s = strings(patientFor(lang).lang);
+  const errLine = err && (
+    <div data-testid="patient-error" className="flex items-center justify-center gap-2 pb-1.5 text-[11px] text-terracotta">
+      <span>{err.text}</span>
+      {err.retry && (
+        <button data-testid="patient-retry" className="font-bold text-ink underline underline-offset-2" onClick={err.retry}>
+          ↻ Try again
+        </button>
+      )}
+    </div>
+  );
 
   if (rec)
     return (
@@ -47,10 +59,12 @@ function AskBar() {
 
   return (
     <div className="inbar">
+      {errLine}
       <button
+        data-testid="patient-talk"
         className="talk"
-        style={sent ? undefined : { opacity: 0.35 }}
-        disabled={!sent}
+        style={sent && ready ? undefined : { opacity: 0.35 }}
+        disabled={!sent || !ready}
         onPointerDown={(e) => {
           (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
           void ask('mic');
@@ -58,7 +72,7 @@ function AskBar() {
         onPointerUp={stopRecording}
         onPointerCancel={cancelRecording}
       >
-        🎙 {checkIn ? s.orSay : s.holdToAsk}
+        🎙 {ready ? (checkIn ? s.orSay : s.holdToAsk) : 'key not set'}
       </button>
     </div>
   );

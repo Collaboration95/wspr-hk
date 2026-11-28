@@ -9,7 +9,7 @@ import { getLevel } from '../components/levelBus';
 import { useStore } from '../store';
 import { langLabel, VisitHeader } from './parts';
 import { tagWords } from './tagger';
-import { discardVisit, endVisit } from './visitFlow';
+import { discardVisit, endVisit, retryParse } from './visitFlow';
 
 function useElapsed(running: boolean) {
   const [t, setT] = useState(0);
@@ -29,6 +29,7 @@ export function ListeningScreen() {
   const phase = useStore((s) => s.phase);
   const words = useStore((s) => s.words);
   const err = useStore((s) => s.doctorError);
+  const failed = useStore((s) => s.parseFailed);
   const patient = patientFor(lang);
   const thinking = phase === 'parsing';
   const elapsed = useElapsed(!thinking);
@@ -86,13 +87,21 @@ export function ListeningScreen() {
               ✕
             </button>
             <span className="flex-1" />
-            <button className="circ d" onClick={endVisit} disabled={thinking} aria-label="Done">
-              {thinking ? <span className="anim-spin block h-4 w-4 rounded-full border-2 border-cream border-t-transparent" /> : '✓'}
-            </button>
+            {failed ? (
+              <button data-testid="parse-retry" className="pill dark" style={{ padding: '9px 16px' }} onClick={retryParse}>
+                ↻ Try again
+              </button>
+            ) : (
+              <button className="circ d" onClick={endVisit} disabled={thinking} aria-label="Done">
+                {thinking ? <span className="anim-spin block h-4 w-4 rounded-full border-2 border-cream border-t-transparent" /> : '✓'}
+              </button>
+            )}
           </div>
-          <Mascot state={thinking ? 'thinking' : 'listening'} size={54} />
+          <Mascot state={failed ? 'idle' : thinking ? 'thinking' : 'listening'} size={54} />
           <LiveWaveform bars={26} level={getLevel('doctor')} active={!thinking} />
-          <div className="text-[13px] font-semibold">{thinking ? 'Thinking' : 'Listening'}</div>
+          <div data-testid="listening-status" className={`text-[13px] font-semibold ${failed ? 'text-terracotta' : ''}`}>
+            {failed ? 'Couldn’t read that · try again' : thinking ? 'Thinking' : 'Listening'}
+          </div>
           <div className="flex w-full items-center text-[12px] text-muted">
             <span className="text-[16px]">🌐</span>&nbsp;{langLabel(lang)}
           </div>

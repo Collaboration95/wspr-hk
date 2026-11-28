@@ -8,6 +8,13 @@ export function env(k: string): string | undefined {
 
 export const has = (k: string) => env(k) !== undefined;
 
+/** The two keys Sollu needs. Both are required: without either, recording is disabled ("key not set"). */
+export const REQUIRED_KEYS = ['ELEVENLABS_API_KEY', 'OPENAI_API_KEY'] as const;
+export type RequiredKey = (typeof REQUIRED_KEYS)[number];
+
+/** Required keys that are unset (or still the .env.example placeholder). */
+export const missingKeys = (): RequiredKey[] => REQUIRED_KEYS.filter((k) => !has(k));
+
 /** Error thrown by a provider call. `status` is the upstream HTTP status when there was one. */
 export class ProviderError extends Error {
   constructor(
@@ -38,10 +45,3 @@ export async function fetchOk(provider: string, url: string, init: RequestInit, 
   }
   return res;
 }
-
-/** Common drug names to bias STT (Wispr dictionary_context, Sarvam keyterms). */
-export const DRUG_TERMS = [
-  'Metformin', 'Glycomet', 'Glimepiride', 'Amlodipine', 'Telmisartan', 'Atorvastatin', 'Paracetamol', 'Dolo',
-  'Pantoprazole', 'Pan 40', 'Cetirizine', 'Azithromycin', 'Amoxicillin', 'Ibuprofen', 'Aspirin', 'Losartan',
-  'Omeprazole', 'Vitamin D3', 'Calcium', 'Thyronorm', 'Levothyroxine', 'Ecosprin', 'Montelukast', 'HbA1c',
-];

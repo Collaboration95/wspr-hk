@@ -1,32 +1,17 @@
 // Virtual mic simulator: plays /demo/audio/<clipId>.(m4a|wav|mp3) through an <audio> element,
 // routes it via Web Audio (MediaElementSource → MediaStreamDestination, plus speakers when audible=true)
-// into the exact same capture/STT path as the real mic.
-// When live STT fails or is refused (501 key not set, 429 demo budget reached, etc.), falls back cleanly
-// to /demo/transcripts/<clipId>.json and streams words on their real timings while audio plays.
+// into the exact same capture path as the real mic, then sends the recording to ElevenLabs Scribe
+// (POST /api/stt). The words on screen are what Scribe heard, live. There is no cached transcript:
+// if /api/stt fails (503 key not set, 429 demo budget reached, …) the result carries serverError and no text.
 import { sttRequest } from './api';
 import { createRecorder } from './recorder';
-import type {
-  DemoClipId,
-  ServerSttError,
-  SimulateSpeechOptions,
-  SimulationHandle,
-  SimulationResult,
-  SttLang,
-  WordTiming,
-} from './types';
+import type { DemoClipId, SimulateSpeechOptions, SimulationHandle, SimulationResult, SttLang } from './types';
 
 export const DEMO_CLIPS = (['ta', 'hi', 'kn'] as const).flatMap(
   (l) => [`doctor-wrapup-${l}`, `patient-question-${l}`, `patient-reply-${l}`] as const,
 );
 
 const AUDIO_EXTENSIONS = ['m4a', 'wav', 'mp3'] as const;
-
-interface CachedTranscriptJson {
-  text: string;
-  words: WordTiming[];
-  language?: string;
-  provider?: string;
-}
 
 function inferLang(clipId: string, explicit?: SttLang): SttLang {
   if (explicit) return explicit;
@@ -56,35 +41,6 @@ async function resolveDemoAudioUrl(clipId: string): Promise<string> {
   return `/demo/audio/${safeId}.wav`;
 }
 
-/** Load /demo/transcripts/<clipId>.json if present. */
-async function loadCachedTranscript(clipId: string): Promise<CachedTranscriptJson | null> {
-  const url = `/demo/transcripts/${encodeURIComponent(clipId)}.json`;
-  try {
-    const res = await fetch(url);
-    const ct = (res.headers.get('content-type') ?? '').toLowerCase();
-    if (!res.ok || ct.includes('text/html')) return null;
-    const j = (await res.json()) as Partial<CachedTranscriptJson>;
-    if (typeof j.text !== 'string') return null;
-    const words: WordTiming[] = Array.isArray(j.words)
-      ? j.words
-          .filter((w): w is WordTiming => !!w && typeof w.text === 'string' && w.text.trim().length > 0)
-          .map((w) => ({
-            text: w.text.trim(),
-            start: typeof w.start === 'number' && Number.isFinite(w.start) ? w.start : 0,
-            end: typeof w.end === 'number' && Number.isFinite(w.end) ? w.end : 0,
-          }))
-      : [];
-    return {
-      text: j.text.trim(),
-      words,
-      language: typeof j.language === 'string' ? j.language : undefined,
-      provider: typeof j.provider === 'string' ? j.provider : 'cache',
-    };
-  } catch {
-    return null;
-  }
-}
-
 let activeSim: { stop: () => void; abort: () => void } | null = null;
 
 export function isSimulating(): boolean {
@@ -98,7 +54,7 @@ export function stopSimulation(): void {
 /**
  * Simulate a doctor or patient speaking using a recorded demo clip.
  * Plays `/demo/audio/<clipId>.(m4a|wav|mp3)` through Web Audio into the same recorder + STT pipeline
- * as the real microphone, streaming word-level interim text on real timings while playing.
+ * as the real microphone. The live waveform follows the clip; the words arrive when Scribe returns.
  */
 export function simulateSpeech(
   clipId: DemoClipId,
@@ -134,10 +90,7 @@ export function simulateSpeech(
   opts.signal?.addEventListener('abort', onExternalAbort, { once: true });
 
   const promise = (async (): Promise<SimulationResult> => {
-    const [sourceAudioUrl, cached] = await Promise.all([
-      resolveDemoAudioUrl(clipId),
-      loadCachedTranscript(clipId),
-    ]);
+    const sourceAudioUrl = await resolveDemoAudioUrl(clipId);
 
     if (aborted) throw new DOMException('Simulation aborted', 'AbortError');
 
@@ -170,41 +123,12 @@ export function simulateSpeech(
       stream: streamDest.stream,
       lang,
       onLevel: opts.onLevel,
-      browserRecognition: false,
-      transcribeOnStop: false, // simulator handles live STT + cached fallback explicitly
+      transcribeOnStop: false, // sent below, after playback, so onTranscribing can fire first
     });
 
     await recorder.start();
 
-    let wordTimer: ReturnType<typeof setInterval> | null = null;
-    let lastWordCount = 0;
-
-    const emitTimedWords = () => {
-      if (!cached || !cached.words.length || aborted) return;
-      const nowSec = audioEl.currentTime;
-      const visible: WordTiming[] = [];
-      for (const w of cached.words) {
-        if (w.start <= nowSec + 0.02) visible.push(w);
-        else break;
-      }
-      if (visible.length > lastWordCount) {
-        lastWordCount = visible.length;
-        try {
-          opts.onInterim?.(
-            visible.map((w) => w.text).join(' '),
-            visible,
-          );
-        } catch {
-          /* ignore */
-        }
-      }
-    };
-
     const cleanupAudio = () => {
-      if (wordTimer) {
-        clearInterval(wordTimer);
-        wordTimer = null;
-      }
       audioEl.pause();
       audioEl.onended = null;
       audioEl.onerror = null;
@@ -233,15 +157,8 @@ export function simulateSpeech(
         if (aborted) return done(new DOMException('Simulation aborted', 'AbortError'));
         if (stopRequested) return done();
 
-        audioEl.onended = () => {
-          emitTimedWords();
-          done();
-        };
+        audioEl.onended = () => done();
         audioEl.onerror = () => done(new Error(`Failed to play demo audio: ${sourceAudioUrl}`));
-
-        if (cached?.words.length) {
-          wordTimer = setInterval(emitTimedWords, 60);
-        }
 
         audioEl.play().catch((err) => done(err));
       });
@@ -257,84 +174,34 @@ export function simulateSpeech(
 
     if (aborted) throw new DOMException('Simulation aborted', 'AbortError');
 
-    let serverError: ServerSttError | undefined;
-    let finalResult: SimulationResult | null = null;
+    try {
+      opts.onTranscribing?.();
+    } catch {
+      /* ignore callback error */
+    }
 
-    // 1. Try live server STT on the recorded 16 kHz mono WAV from the virtual mic.
-    if (!opts.forceCache && rec.wavBlob.size > 100) {
-      const remote = await sttRequest(rec.wavBlob, lang);
-      if (remote.ok && remote.data.text.trim().length > 0) {
-        finalResult = {
+    // Live ElevenLabs Scribe on the 16 kHz mono WAV recorded from the virtual mic.
+    const remote = await sttRequest(rec.wavBlob, lang, opts.signal);
+    if (aborted) throw new DOMException('Simulation aborted', 'AbortError');
+    const finalResult: SimulationResult = remote.ok
+      ? {
+          ...rec,
           text: remote.data.text.trim(),
           words: remote.data.words,
           language: remote.data.language || lang,
           provider: remote.data.provider,
-          wavBlob: rec.wavBlob,
-          audioBlob: rec.wavBlob,
-          audioUrl: rec.audioUrl,
           durationSec: rec.durationSec || playbackDuration,
           clipId,
-          usedCache: false,
           sourceAudioUrl,
-        };
-      } else if (!remote.ok) {
-        serverError = remote.error;
-      }
-    }
-
-    // 2. Fallback to cached transcript with exact word timings.
-    if (!finalResult && cached) {
-      // Ensure final interim text includes all words if playback ended slightly early.
-      if (cached.words.length > lastWordCount) {
-        try {
-          opts.onInterim?.(cached.text, cached.words);
-        } catch {
-          /* ignore */
         }
-      }
-      // Fetch original clip Blob so cutClip(result.audioBlob, w.start, w.end) aligns 1:1 with cached timings.
-      let sourceBlob: Blob = rec.wavBlob;
-      let clipUrl: string = sourceAudioUrl;
+      : { ...rec, clipId, sourceAudioUrl, serverError: remote.error };
+
+    if (finalResult.words.length) {
       try {
-        const res = await fetch(sourceAudioUrl);
-        if (res.ok) {
-          sourceBlob = await res.blob();
-          clipUrl = URL.createObjectURL(sourceBlob);
-        }
+        opts.onInterim?.(finalResult.text, finalResult.words);
       } catch {
-        clipUrl = rec.audioUrl;
+        /* ignore */
       }
-
-      const cachedProvider =
-        cached.provider === 'elevenlabs-cached' || cached.provider === 'cache'
-          ? cached.provider
-          : 'elevenlabs-cached';
-
-      finalResult = {
-        text: cached.text,
-        words: cached.words,
-        language: cached.language ?? lang,
-        provider: cachedProvider,
-        wavBlob: rec.wavBlob,
-        audioBlob: sourceBlob,
-        audioUrl: clipUrl,
-        durationSec: playbackDuration || rec.durationSec,
-        clipId,
-        usedCache: true,
-        sourceAudioUrl,
-        serverError,
-      };
-    }
-
-    // 3. Last resort when neither live STT nor cached JSON is available.
-    if (!finalResult) {
-      finalResult = {
-        ...rec,
-        clipId,
-        usedCache: false,
-        sourceAudioUrl,
-        serverError,
-      };
     }
 
     try {

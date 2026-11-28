@@ -134,7 +134,7 @@ export interface Utterance {
   /** Where speech starts in audioUrl (seconds), when the recording has a long lead-in. */
   audioStart?: number;
   durationSec: number;
-  provider?: string; // 'elevenlabs' | 'cached' | 'browser' | 'mock' …
+  provider?: string; // 'elevenlabs'
 }
 
 export type ChatKind = 'voice' | 'text' | 'plan' | 'reminder' | 'alert' | 'answer' | 'logged' | 'thanks';
@@ -174,9 +174,11 @@ export interface Flag {
   seen: boolean;
 }
 
-/** GET /api/config */
+/** GET /api/config. Both keys are required; `ready` is false (and recording disabled) until both are set. */
 export interface ProviderConfig {
-  stt: 'wispr' | 'sarvam' | 'elevenlabs' | 'openai' | null; // null → browser speech
-  tts: 'sarvam' | 'elevenlabs' | 'openai' | null; // null → browser speechSynthesis
-  llm: 'anthropic' | 'openai' | null; // null → rule-based
+  stt: 'elevenlabs' | null;
+  llm: 'openai' | null;
+  ready: boolean;
+  /** Env var names that are not set, e.g. ['ELEVENLABS_API_KEY', 'OPENAI_API_KEY']. */
+  missing: string[];
 }

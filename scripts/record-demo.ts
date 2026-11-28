@@ -5,7 +5,10 @@
 // Silent by construction: __SOLLU_SILENT__, muted media, zero-gain Web Audio destination. Nothing
 // reaches the speakers; the real audio is laid in afterwards by scripts/video/assemble.ts.
 //
-//   npm run build && npx tsx scripts/record-demo.ts            # starts its own keyless server
+// The app needs both keys (ElevenLabs Scribe + OpenAI), so this is a live run: it reads .env and spends
+// a few real Scribe and OpenAI calls (one per clip played). It stops at once if the keys are not set.
+//
+//   npm run build && npx tsx scripts/record-demo.ts            # starts its own server with .env
 //   BASE_URL=http://127.0.0.1:3000 npx tsx scripts/record-demo.ts
 //
 // Output: VIDEO_DIR/build/rec/{frames/*.jpg, frames.json, events.json}
@@ -24,7 +27,7 @@ const log = (m: string) => console.log(`[rec] ${m}`);
 const now = () => Date.now() / 1000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// ------------------------------------------------------------------ server (keyless, like scripts/e2e.ts)
+// ------------------------------------------------------------------ server (with the keys from .env)
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -42,8 +45,7 @@ function freePort(): Promise<number> {
 async function startServer(): Promise<{ baseUrl: string; stop(): void }> {
   const port = await freePort();
   const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production', PORT: String(port) };
-  for (const k of ['ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'BRAIN', 'OPENAI_MODEL', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY']) delete env[k];
-  const child: ChildProcess = spawn(path.join(ROOT, 'node_modules/.bin/tsx'), ['src/server/index.ts'], { cwd: ROOT, env, stdio: 'ignore' });
+  const child: ChildProcess = spawn(path.join(ROOT, 'node_modules/.bin/tsx'), ['--env-file-if-exists=.env', 'src/server/index.ts'], { cwd: ROOT, env, stdio: 'ignore' });
   const baseUrl = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 80; i++) {
     try {
@@ -302,6 +304,10 @@ async function main() {
   const baseUrl = process.env.BASE_URL ?? server!.baseUrl;
   const cfg = await (await fetch(`${baseUrl}/api/config`)).json();
   log(`server ${baseUrl} config ${JSON.stringify(cfg)}`);
+  if (!cfg.ready) {
+    server?.stop();
+    throw new Error(`keys not set (${(cfg.missing ?? []).join(', ')}): add them to .env and run again`);
+  }
 
   const browser = await chromium.launch({
     headless: true,

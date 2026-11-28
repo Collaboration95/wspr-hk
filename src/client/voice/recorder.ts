@@ -1,14 +1,9 @@
 // Stream-agnostic audio recorder: accepts ANY MediaStream (real mic or virtual MediaStreamDestination)
-// → 16 kHz mono WAV, live level (0..1), optional browser SpeechRecognition interim text, and /api/stt final text.
+// → 16 kHz mono WAV, live level (0..1), and ElevenLabs Scribe text via POST /api/stt.
+// There is no browser speech recognition: if /api/stt fails, the result carries serverError and no text.
 import { sttRequest } from './api';
 import { attachLevelMeter, emitListening, type LevelMeterHandle } from './levels';
-import type {
-  RecorderOptions,
-  RecorderState,
-  RecordingResult,
-  SttLang,
-  VoiceRecorder,
-} from './types';
+import type { RecorderOptions, RecorderState, RecordingResult, SttLang, VoiceRecorder } from './types';
 import {
   TARGET_SAMPLE_RATE,
   concatFloat32,
@@ -17,38 +12,6 @@ import {
   toWav16k,
   wav16kDurationSec,
 } from './wav';
-
-interface SpeechRecognitionLike {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((e: any) => void) | null;
-  onerror: ((e: any) => void) | null;
-  onend: (() => void) | null;
-  start(): void;
-  stop(): void;
-  abort(): void;
-}
-type RecCtor = new () => SpeechRecognitionLike;
-
-function getSpeechRecCtor(): RecCtor | null {
-  if (typeof window === 'undefined') return null;
-  const w = window as unknown as { SpeechRecognition?: RecCtor; webkitSpeechRecognition?: RecCtor };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-}
-
-const BCP47_BY_LANG: Record<SttLang, string> = {
-  auto: 'ta-IN',
-  ta: 'ta-IN',
-  tam: 'ta-IN',
-  en: 'en-IN',
-  eng: 'en-IN',
-  hi: 'hi-IN',
-  hin: 'hi-IN',
-  kn: 'kn-IN',
-  kan: 'kn-IN',
-};
 
 function pickRecorderMime(): string | undefined {
   if (typeof MediaRecorder === 'undefined') return undefined;
@@ -63,8 +26,7 @@ function pickRecorderMime(): string | undefined {
 
 /**
  * Create a voice recorder bound to any MediaStream (or the user's real microphone if `opts.stream` is omitted).
- * Captures audio → 16 kHz mono WAV, emits live 0..1 levels, optionally runs browser SpeechRecognition for interim
- * text, and submits the 16 kHz WAV to POST /api/stt on stop() (falling back to browser transcript).
+ * Captures audio → 16 kHz mono WAV, emits live 0..1 levels, and submits the WAV to POST /api/stt on stop().
  */
 export function createRecorder(opts: RecorderOptions = {}): VoiceRecorder {
   const lang: SttLang = opts.lang ?? 'tam';
@@ -85,75 +47,7 @@ export function createRecorder(opts: RecorderOptions = {}): VoiceRecorder {
   let pcmChunks: Float32Array[] = [];
   let pcmSampleRate = 48_000;
 
-  // Browser SpeechRecognition (interim text + offline fallback).
-  let rec: SpeechRecognitionLike | null = null;
-  let recRunning = false;
-  let finalBrowserText = '';
-  let interimBrowserText = '';
   let stoppedFlag = false;
-
-  const useBrowserRec = opts.browserRecognition ?? !opts.stream;
-
-  function stopBrowserRec(abortMode: boolean): void {
-    if (!rec) return;
-    const r = rec;
-    rec = null;
-    recRunning = false;
-    try {
-      if (abortMode) r.abort();
-      else r.stop();
-    } catch {
-      /* ignore */
-    }
-  }
-
-  function startBrowserRec(): void {
-    if (!useBrowserRec || stoppedFlag) return;
-    const Ctor = getSpeechRecCtor();
-    if (!Ctor) return;
-    try {
-      const r = new Ctor();
-      r.lang = opts.recognitionLang ?? BCP47_BY_LANG[lang] ?? 'ta-IN';
-      r.continuous = true;
-      r.interimResults = true;
-      r.maxAlternatives = 1;
-      r.onresult = (e: any) => {
-        let interim = '';
-        for (let i = e.resultIndex; i < e.results.length; i++) {
-          const item = e.results[i];
-          const t = item?.[0]?.transcript ?? '';
-          if (item?.isFinal) {
-            finalBrowserText = `${finalBrowserText} ${t}`.replace(/\s+/g, ' ').trim();
-          } else {
-            interim += t;
-          }
-        }
-        interimBrowserText = interim.trim();
-        const combined = `${finalBrowserText} ${interimBrowserText}`.replace(/\s+/g, ' ').trim();
-        try {
-          opts.onInterim?.(combined);
-        } catch {
-          /* ignore */
-        }
-      };
-      r.onerror = () => {
-        // Ignore browser speech errors while audio recording continues for /api/stt.
-      };
-      r.onend = () => {
-        recRunning = false;
-        // Chrome ends continuous recognition after pauses; restart if still recording.
-        if (!stoppedFlag && state === 'recording') {
-          startBrowserRec();
-        }
-      };
-      r.start();
-      rec = r;
-      recRunning = true;
-    } catch {
-      rec = null;
-      recRunning = false;
-    }
-  }
 
   function startPcmTap(s: MediaStream): void {
     try {
@@ -205,7 +99,7 @@ export function createRecorder(opts: RecorderOptions = {}): VoiceRecorder {
     recorderApi.abort();
   };
 
-  function cleanupHardware(abortMode: boolean): Promise<Blob | null> {
+  function cleanupHardware(): Promise<Blob | null> {
     stoppedFlag = true;
     if (maxTimer) {
       clearTimeout(maxTimer);
@@ -214,7 +108,6 @@ export function createRecorder(opts: RecorderOptions = {}): VoiceRecorder {
     opts.signal?.removeEventListener('abort', onAbortSignal);
     levelMeter?.stop();
     levelMeter = null;
-    stopBrowserRec(abortMode);
     stopPcmTap();
     emitListening(false);
 
@@ -277,8 +170,6 @@ export function createRecorder(opts: RecorderOptions = {}): VoiceRecorder {
       stoppedFlag = false;
       chunks = [];
       pcmChunks = [];
-      finalBrowserText = '';
-      interimBrowserText = '';
 
       if (!stream) {
         if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -313,9 +204,6 @@ export function createRecorder(opts: RecorderOptions = {}): VoiceRecorder {
       }
       startPcmTap(stream);
 
-      // Optional browser SpeechRecognition for real-time interim text.
-      startBrowserRec();
-
       if (maxMs > 0 && Number.isFinite(maxMs)) {
         maxTimer = setTimeout(() => {
           if (state === 'recording') void recorderApi.stop();
@@ -331,7 +219,7 @@ export function createRecorder(opts: RecorderOptions = {}): VoiceRecorder {
           text: '',
           words: [],
           language: lang,
-          provider: 'browser',
+          provider: 'elevenlabs',
           wavBlob: emptyWav,
           audioBlob: emptyWav,
           audioUrl,
@@ -340,22 +228,16 @@ export function createRecorder(opts: RecorderOptions = {}): VoiceRecorder {
       }
 
       state = 'processing';
-      if (rec && recRunning) {
-        stopBrowserRec(false);
-        await new Promise((r) => setTimeout(r, 250));
-      }
-
-      const rawBlob = await cleanupHardware(false);
+      const rawBlob = await cleanupHardware();
       const wavBlob = await buildWav16k(rawBlob);
       const audioUrl = URL.createObjectURL(wavBlob);
       const durationSec = wav16kDurationSec(wavBlob);
-      const browserText = `${finalBrowserText} ${interimBrowserText}`.replace(/\s+/g, ' ').trim();
 
       let result: RecordingResult = {
-        text: browserText,
+        text: '',
         words: [],
         language: lang,
-        provider: 'browser',
+        provider: 'elevenlabs',
         wavBlob,
         audioBlob: wavBlob,
         audioUrl,
@@ -365,13 +247,11 @@ export function createRecorder(opts: RecorderOptions = {}): VoiceRecorder {
       if (transcribeOnStop && wavBlob.size > 100) {
         const remote = await sttRequest(wavBlob, lang);
         if (remote.ok) {
-          const remoteText = remote.data.text.trim();
           result = {
             ...result,
-            text: remoteText || browserText,
+            text: remote.data.text.trim(),
             words: remote.data.words,
             language: remote.data.language || lang,
-            provider: remoteText ? remote.data.provider : 'browser',
           };
         } else {
           result = {
@@ -388,7 +268,7 @@ export function createRecorder(opts: RecorderOptions = {}): VoiceRecorder {
     abort(): void {
       if (state === 'idle' || state === 'stopped') return;
       state = 'stopped';
-      void cleanupHardware(true);
+      void cleanupHardware();
     },
   };
 

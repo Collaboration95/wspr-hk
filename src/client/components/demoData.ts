@@ -33,34 +33,8 @@ export const scriptFor = (lang: DemoLang): DemoScript => DEMO_SCRIPTS[scriptLang
 export const patientFor = (lang: DemoLang): DemoPatient => PATIENTS.find((p) => p.lang === scriptLang(lang))!;
 
 export type ClipKind = 'doctor' | 'question' | 'reply';
-/** Clip ids match the files in public/demo/audio/ and public/demo/transcripts/. */
+/** Clip ids match the files in public/demo/audio/. */
 export const clipId = (kind: ClipKind, lang: PatientLang) => DEMO_SCRIPTS[lang].clips[kind];
-
-/** Lay words out on a plausible speaking rhythm (seconds). */
-function timed(text: string, lead = 0.3): Word[] {
-  let t = lead;
-  return text.split(/\s+/).filter(Boolean).map((w) => {
-    const d = Math.min(0.85, 0.24 + w.length * 0.045);
-    const word = { text: w, start: +t.toFixed(2), end: +(t + d).toFixed(2) };
-    t += d + (/[,.?…।]$/.test(w) ? 0.42 : 0.08);
-    return word;
-  });
-}
-
-/**
- * Last resort when a clip's cached transcript can't be loaded: the scripted line for that clip id,
- * on an estimated rhythm. Real clips and transcripts exist for every language, so this only runs
- * if a file fails to load.
- */
-export function scriptedUtterance(id: string): Utterance | null {
-  for (const s of Object.values(DEMO_SCRIPTS))
-    for (const kind of ['doctor', 'question', 'reply'] as const)
-      if (s.clips[kind] === id) {
-        const words = timed(s[kind]);
-        return { text: s[kind], words, durationSec: +(words[words.length - 1].end + 0.4).toFixed(2), provider: 'mock' };
-      }
-  return null;
-}
 
 /** Short English gloss of a patient's problem words, for the doctor's flag card. */
 export function glossProblem(words: string): string {
