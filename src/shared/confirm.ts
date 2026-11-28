@@ -1,8 +1,8 @@
 // Doctor read-back + spoken confirmation / "Say a fix" interpreter (no TTS, pure logic).
-// Supports Tamil script, Tanglish, Kannada, and English.
+// Supports Tamil, Hindi, Kannada, Tanglish, and English.
 
 import { unitOf } from './drugs';
-import { matchDrug, parsePlan } from './parser';
+import { matchDrug, parsePlan, STRONG_MATCH_SCORE } from './parser';
 import type { ConfirmAction, FollowUpCard, MedicineCard, Timing } from './types';
 
 const TIMING_TA: Record<Timing, string> = {
@@ -43,17 +43,17 @@ export function readBack(card: MedicineCard | FollowUpCard): string {
 }
 
 const CONFIRM_RE =
-  /(?:^|[\s,.!?])(yes|yeah|yep|correct|ok|okay|right|fine|good|confirm|confirmed|sari|aama|aamam|houdu|haan|theek|சரி|ஆமா|ஆமாம்|கரெக்ட்|ஓகே|ಹೌದು|ಸರಿ)(?:$|[\s,.!?])/i;
+  /(?:^|[\s,.!?।])(yes|yeah|yep|correct|ok|okay|right|fine|good|confirm|confirmed|sari|aama|aamam|houdu|haan|theek|சரி|ஆமா|ஆமாம்|கரெக்ட்|ஓகே|ಹೌದು|ಸರಿ|हाँ|हां|ठीक|सही|जी)(?:$|[\s,.!?।])/i;
 
 const NEGATION_RE =
-  /(?:^|[\s,.!?])(no|not|wrong|change|fix|illa|illai|maathu|maathunga|alla|இல்ல|இல்லை|தப்பு|மாத்து|மாத்துங்க|வேணாம்|ಅಲ್ಲ)(?:$|[\s,.!?])/i;
+  /(?:^|[\s,.!?।])(no|not|wrong|change|fix|illa|illai|maathu|maathunga|alla|nahi|nahin|இல்ல|இல்லை|தப்பு|மாத்து|மாத்துங்க|வேணாம்|ಅಲ್ಲ|नहीं|नही|गलत|बदलो)(?:$|[\s,.!?।])/i;
 
-const PICK_FIRST_RE = /(?:^|[\s,.!?])(first|1st|1|one|onnu|modhal|ஒன்னு|ஒண்ணு|முதல்|ಒಂದು|ಮೊದಲ)(?:$|[\s,.!?])/i;
-const PICK_SECOND_RE = /(?:^|[\s,.!?])(second|2nd|2|two|rendu|rendavadhu|ரெண்டு|இரண்டாவது|ಎರಡು|ಎರಡನೇ)(?:$|[\s,.!?])/i;
+const PICK_FIRST_RE = /(?:^|[\s,.!?।])(first|1st|1|one|onnu|modhal|ஒன்னு|ஒண்ணு|முதல்|ಒಂದು|ಮೊದಲ|पहला|पहली|एक)(?:$|[\s,.!?।])/i;
+const PICK_SECOND_RE = /(?:^|[\s,.!?।])(second|2nd|2|two|rendu|rendavadhu|ரெண்டு|இரண்டாவது|ಎರಡು|ಎರಡನೇ|दूसरा|दूसरी|दो)(?:$|[\s,.!?।])/i;
 
 /**
  * Interpret a doctor's spoken confirmation, candidate pick, or "Say a fix" utterance
- * (e.g. "Metformin twice a day", "சாப்பாட்டுக்கு முன்னாடி", "ஒரு மாசம்", "first", "சரி").
+ * (e.g. "Metformin twice a day", "சாப்பாட்டுக்கு முன்னாடி", "ஒரு மாசம்", "first", "சரி", "ठीक है").
  */
 export function interpretConfirmation(said: string, card: MedicineCard | FollowUpCard): ConfirmAction {
   const text = said.trim();
@@ -68,7 +68,7 @@ export function interpretConfirmation(said: string, card: MedicineCard | FollowU
         return { action: 'pick', index: i };
       }
       const m = matchDrug(text);
-      if (m.best && m.best.score >= 0.85 && m.best.drug.name.toLowerCase() === cand.toLowerCase()) {
+      if (m.best && m.best.score >= STRONG_MATCH_SCORE && m.best.drug.name.toLowerCase() === cand.toLowerCase()) {
         return { action: 'pick', index: i };
       }
     }
@@ -82,7 +82,6 @@ export function interpretConfirmation(said: string, card: MedicineCard | FollowU
 
   // 2. Spoken edits ("Say a fix") — check before confirm so "சரி, twice a day மாத்துங்க" applies the patch
   if ('name' in card) {
-    // Parse with card.name prepended if no drug name is spoken, so field extractors run cleanly
     const direct = parsePlan(text);
     const hasSpokenDrug = direct.medicines.length > 0;
     const parsed = hasSpokenDrug ? direct : parsePlan(`${card.name} ${text}`);
@@ -91,12 +90,12 @@ export function interpretConfirmation(said: string, card: MedicineCard | FollowU
     const patch: Partial<MedicineCard> = {};
     const changes: string[] = [];
 
-    if (hasSpokenDrug && m && m.name.toLowerCase() !== card.name.toLowerCase() && m.matchScore >= 0.8) {
+    if (hasSpokenDrug && m && m.name.toLowerCase() !== card.name.toLowerCase() && m.matchScore >= STRONG_MATCH_SCORE) {
       patch.name = m.name;
       changes.push(m.name);
     }
     if (m) {
-      if (m.strengthMg !== null && m.strengthMg !== card.strengthMg && (m.fieldSpans?.strengthMg !== undefined)) {
+      if (m.strengthMg !== null && m.strengthMg !== card.strengthMg && m.fieldSpans?.strengthMg !== undefined) {
         patch.strengthMg = m.strengthMg;
         changes.push(`${m.strengthMg} ${unitOf(patch.name ?? card.name)}`);
       }
@@ -126,7 +125,6 @@ export function interpretConfirmation(said: string, card: MedicineCard | FollowU
       };
     }
   } else {
-    // FollowUpCard spoken edit
     const parsed = parsePlan(text);
     const f = parsed.followUp;
     const patch: Partial<FollowUpCard> = {};

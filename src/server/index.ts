@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ProviderConfig } from '../shared/types';
+import { brainRouter } from './brain';
 import {
   BudgetExceededError,
   checkElevenLabsBudget,
@@ -9,7 +10,7 @@ import {
   getCachedElevenLabsBudget,
 } from './creditGuard';
 import { env } from './env';
-import { classifyLLM, llmProvider, parsePlanLLM } from './providers/llm';
+import { llmProvider } from './providers/llm';
 import { parseSttLang, sttProvider, transcribe } from './providers/stt';
 
 export interface ExtendedProviderConfig extends ProviderConfig {
@@ -38,44 +39,6 @@ export function providerConfig(): ExtendedProviderConfig {
         }
       : null,
   };
-}
-
-/**
- * Mount optional `src/server/brain.ts` router if the brain agent has created it.
- * Supports default export, `brainRouter`, `router`, or `mountBrain(app)` / `registerBrain(app)`.
- */
-async function mountBrainIfPresent(target: express.Express): Promise<boolean> {
-  try {
-    const brainPath: string = './brain';
-    const mod = (await import(brainPath)) as Record<string, unknown>;
-    const mountFn =
-      typeof mod.mountBrain === 'function'
-        ? mod.mountBrain
-        : typeof mod.registerBrain === 'function'
-          ? mod.registerBrain
-          : null;
-    if (mountFn) {
-      (mountFn as (a: express.Express) => void)(target);
-      return true;
-    }
-    const router = (mod.default ?? mod.brainRouter ?? mod.router) as express.Router | undefined;
-    if (router && typeof router === 'function') {
-      const stack = (router as unknown as { stack?: { route?: { path?: string } }[] }).stack ?? [];
-      const hasApiPrefix = stack.some(
-        (layer) => typeof layer.route?.path === 'string' && layer.route.path.startsWith('/api/'),
-      );
-      if (hasApiPrefix) target.use(router);
-      else target.use('/api', router);
-      return true;
-    }
-  } catch (e) {
-    const code = (e as NodeJS.ErrnoException)?.code;
-    const msg = e instanceof Error ? e.message : String(e);
-    if (code !== 'ERR_MODULE_NOT_FOUND' && !msg.includes('Cannot find module') && !msg.includes('Cannot find package')) {
-      console.warn('[brain] failed to mount optional src/server/brain.ts:', msg);
-    }
-  }
-  return false;
 }
 
 export async function createApp(): Promise<express.Express> {
@@ -158,32 +121,9 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Mount optional brain router (owned by brain agent) before fallback parse/classify routes.
-  await mountBrainIfPresent(app);
-
-  /** Fallback POST /api/parse { transcript } → Plan (normalized) */
-  app.post('/api/parse', async (req, res) => {
-    if (!llmProvider()) return notSet(res);
-    const transcript = typeof req.body?.transcript === 'string' ? req.body.transcript.trim() : '';
-    if (!transcript) return res.status(400).json({ error: 'transcript required' });
-    try {
-      res.json(await parsePlanLLM(transcript));
-    } catch (e) {
-      failed(res, 'parse', e);
-    }
-  });
-
-  /** Fallback POST /api/classify { words, dose } → FollowUpResult */
-  app.post('/api/classify', async (req, res) => {
-    if (!llmProvider()) return notSet(res);
-    const words = typeof req.body?.words === 'string' ? req.body.words.trim() : '';
-    if (!words) return res.status(400).json({ error: 'words required' });
-    try {
-      res.json(await classifyLLM(words, req.body?.dose ?? {}));
-    } catch (e) {
-      failed(res, 'classify', e);
-    }
-  });
+  // Mount brain router unconditionally: uses OpenAI structured outputs when keyed (and BRAIN !== 'rules'),
+  // otherwise falls back cleanly to the rule-based parser/classifier/Q&A (never 501).
+  app.use('/api', brainRouter);
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'not found' }));
 
