@@ -1,0 +1,152 @@
+{
+  "text": "ठीक है शर्मा जी। यह BP की tablet Amlodipine 5 सुबह एक, Metformin 500 रात को खाने के बाद एक, एक महीने तक। Sugar test next week करवा लीजिए।",
+  "words": [
+    {
+      "text": "ठीक",
+      "start": 0.1,
+      "end": 0.28
+    },
+    {
+      "text": "है",
+      "start": 0.3,
+      "end": 0.38
+    },
+    {
+      "text": "शर्मा",
+      "start": 0.42,
+      "end": 0.74
+    },
+    {
+      "text": "जी।",
+      "start": 0.78,
+      "end": 1.36
+    },
+    {
+      "text": "यह",
+      "start": 1.42,
+      "end": 1.54
+    },
+    {
+      "text": "BP",
+      "start": 1.6,
+      "end": 1.86
+    },
+    {
+      "text": "की",
+      "start": 1.92,
+      "end": 2.02
+    },
+    {
+      "text": "tablet",
+      "start": 2.08,
+      "end": 2.5
+    },
+    {
+      "text": "Amlodipine",
+      "start": 2.68,
+      "end": 3.34
+    },
+    {
+      "text": "5",
+      "start": 3.48,
+      "end": 3.82
+    },
+    {
+      "text": "सुबह",
+      "start": 4.18,
+      "end": 4.46
+    },
+    {
+      "text": "एक,",
+      "start": 4.66,
+      "end": 4.88
+    },
+    {
+      "text": "Metformin",
+      "start": 5.56,
+      "end": 6.2
+    },
+    {
+      "text": "500",
+      "start": 6.32,
+      "end": 6.76
+    },
+    {
+      "text": "रात",
+      "start": 7.48,
+      "end": 7.72
+    },
+    {
+      "text": "को",
+      "start": 7.78,
+      "end": 7.88
+    },
+    {
+      "text": "खाने",
+      "start": 7.94,
+      "end": 8.22
+    },
+    {
+      "text": "के",
+      "start": 8.28,
+      "end": 8.36
+    },
+    {
+      "text": "बाद",
+      "start": 8.44,
+      "end": 8.74
+    },
+    {
+      "text": "एक,",
+      "start": 8.88,
+      "end": 9.1
+    },
+    {
+      "text": "एक",
+      "start": 9.62,
+      "end": 9.76
+    },
+    {
+      "text": "महीने",
+      "start": 9.82,
+      "end": 10.18
+    },
+    {
+      "text": "तक।",
+      "start": 10.26,
+      "end": 10.54
+    },
+    {
+      "text": "Sugar",
+      "start": 11.22,
+      "end": 11.52
+    },
+    {
+      "text": "test",
+      "start": 11.62,
+      "end": 11.9
+    },
+    {
+      "text": "next",
+      "start": 12.06,
+      "end": 12.32
+    },
+    {
+      "text": "week",
+      "start": 12.36,
+      "end": 12.52
+    },
+    {
+      "text": "करवा",
+      "start": 12.58,
+      "end": 12.86
+    },
+    {
+      "text": "लीजिए।",
+      "start": 12.92,
+      "end": 13.34
+    }
+  ],
+  "language": "hin",
+  "provider": "elevenlabs-cached"
+}
