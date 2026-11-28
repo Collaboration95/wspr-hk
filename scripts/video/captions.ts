@@ -16,9 +16,9 @@ export const CAPTIONS: Record<string, CaptionGroup[]> = {
   'doctor-wrapup-ta': [
     { from: 0, to: 8, text: 'This BP tablet, Amlodipine 5: one in the morning.' },
     { from: 9, to: 16, text: 'Metformin 500: one at night, after food.' },
-    { from: 17, to: 27, text: 'For a month. Then a sugar test next week.' },
+    { from: 17, to: 24, text: 'For a month. Then a sugar test next week.' },
   ],
-  'patient-question-ta': [{ from: 1, to: 6, text: 'The night tablet: before food, or after?' }],
+  'patient-question-ta': [{ from: 0, to: 5, text: 'The night tablet: before food, or after?' }],
   'patient-reply-ta': [
     { from: 0, to: 3, text: 'I took the night tablet.' },
     { from: 4, to: 7, text: 'But I feel a little dizzy.' },

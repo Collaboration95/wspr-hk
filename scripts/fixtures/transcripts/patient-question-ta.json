@@ -1,42 +1,37 @@
 {
- "text": "அ... night tablet சாப்பாட்டுக்கு முன்னாடியா இல்லை அப்புறமா?",
- "words": [
-  {
-   "text": "அ...",
-   "start": 1.6,
-   "end": 1.62
-  },
-  {
-   "text": "night",
-   "start": 1.86,
-   "end": 2.08
-  },
-  {
-   "text": "tablet",
-   "start": 2.16,
-   "end": 2.58
-  },
-  {
-   "text": "சாப்பாட்டுக்கு",
-   "start": 2.66,
-   "end": 3.22
-  },
-  {
-   "text": "முன்னாடியா",
-   "start": 3.26,
-   "end": 3.82
-  },
-  {
-   "text": "இல்லை",
-   "start": 3.92,
-   "end": 4.5
-  },
-  {
-   "text": "அப்புறமா?",
-   "start": 4.54,
-   "end": 4.96
-  }
- ],
- "language": "tam",
- "provider": "elevenlabs-cached"
+  "text": "night tablet சாப்பாட்டுக்கு முன்னாடியா இல்ல அப்புறமா?",
+  "words": [
+    {
+      "text": "night",
+      "start": 0.1,
+      "end": 0.32
+    },
+    {
+      "text": "tablet",
+      "start": 0.38,
+      "end": 0.7
+    },
+    {
+      "text": "சாப்பாட்டுக்கு",
+      "start": 0.76,
+      "end": 1.42
+    },
+    {
+      "text": "முன்னாடியா",
+      "start": 1.58,
+      "end": 2.2
+    },
+    {
+      "text": "இல்ல",
+      "start": 2.42,
+      "end": 2.66
+    },
+    {
+      "text": "அப்புறமா?",
+      "start": 2.72,
+      "end": 3.18
+    }
+  ],
+  "language": "tam",
+  "provider": "elevenlabs-cached"
 }

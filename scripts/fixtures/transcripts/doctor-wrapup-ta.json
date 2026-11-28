@@ -1,147 +1,132 @@
 {
- "text": "சரி அம்மா, இந்த BP tablet Amlodipine five காலையில ஒண்ணு, Metformin five hundred night-ல சாப்பிட்டுட்டு அப்புறம் ஒண்ணு எடுத்துக்கணும். ஆ, ஒரு மாசத்துக்கு. அதுக்கப்புறம் sugar test... sugar test next week-க்கு எடுத்துக்கணும்.",
- "words": [
-  {
-   "text": "சரி",
-   "start": 1.72,
-   "end": 1.9
-  },
-  {
-   "text": "அம்மா,",
-   "start": 1.92,
-   "end": 2.14
-  },
-  {
-   "text": "இந்த",
-   "start": 2.56,
-   "end": 2.78
-  },
-  {
-   "text": "BP",
-   "start": 3.02,
-   "end": 3.28
-  },
-  {
-   "text": "tablet",
-   "start": 3.34,
-   "end": 3.8
-  },
-  {
-   "text": "Amlodipine",
-   "start": 3.92,
-   "end": 4.56
-  },
-  {
-   "text": "five",
-   "start": 4.68,
-   "end": 4.94
-  },
-  {
-   "text": "காலையில",
-   "start": 5.6,
-   "end": 6.02
-  },
-  {
-   "text": "ஒண்ணு,",
-   "start": 6.08,
-   "end": 6.42
-  },
-  {
-   "text": "Metformin",
-   "start": 6.56,
-   "end": 7.18
-  },
-  {
-   "text": "five",
-   "start": 7.26,
-   "end": 7.38
-  },
-  {
-   "text": "hundred",
-   "start": 7.42,
-   "end": 7.74
-  },
-  {
-   "text": "night-ல",
-   "start": 7.84,
-   "end": 8.36
-  },
-  {
-   "text": "சாப்பிட்டுட்டு",
-   "start": 8.5,
-   "end": 9.06
-  },
-  {
-   "text": "அப்புறம்",
-   "start": 9.24,
-   "end": 9.66
-  },
-  {
-   "text": "ஒண்ணு",
-   "start": 10.04,
-   "end": 10.16
-  },
-  {
-   "text": "எடுத்துக்கணும்.",
-   "start": 10.22,
-   "end": 10.6
-  },
-  {
-   "text": "ஆ,",
-   "start": 11.84,
-   "end": 11.86
-  },
-  {
-   "text": "ஒரு",
-   "start": 12.14,
-   "end": 12.28
-  },
-  {
-   "text": "மாசத்துக்கு.",
-   "start": 12.32,
-   "end": 12.8
-  },
-  {
-   "text": "அதுக்கப்புறம்",
-   "start": 13.52,
-   "end": 13.86
-  },
-  {
-   "text": "sugar",
-   "start": 13.92,
-   "end": 14.14
-  },
-  {
-   "text": "test...",
-   "start": 14.24,
-   "end": 14.5
-  },
-  {
-   "text": "sugar",
-   "start": 15.36,
-   "end": 15.54
-  },
-  {
-   "text": "test",
-   "start": 15.6,
-   "end": 15.78
-  },
-  {
-   "text": "next",
-   "start": 15.92,
-   "end": 16.18
-  },
-  {
-   "text": "week-க்கு",
-   "start": 16.56,
-   "end": 16.88
-  },
-  {
-   "text": "எடுத்துக்கணும்.",
-   "start": 16.92,
-   "end": 17.34
-  }
- ],
- "language": "tam",
- "provider": "elevenlabs-cached"
+  "text": "சரி அம்மா, இந்த BP tablet Amlodipine five காலையில ஒன்னு, Metformin five hundred night-ல சாப்பிட்டுட்டு அப்புறம் ஒன்னு எடுத்துக்கணும். ஒரு மாசத்துக்கு. அதுக்கப்புறம் sugar test next week எடுத்துக்கணும்.",
+  "words": [
+    {
+      "text": "சரி",
+      "start": 0.14,
+      "end": 0.32
+    },
+    {
+      "text": "அம்மா,",
+      "start": 0.38,
+      "end": 0.58
+    },
+    {
+      "text": "இந்த",
+      "start": 1.02,
+      "end": 1.22
+    },
+    {
+      "text": "BP",
+      "start": 1.32,
+      "end": 1.64
+    },
+    {
+      "text": "tablet",
+      "start": 1.72,
+      "end": 2.14
+    },
+    {
+      "text": "Amlodipine",
+      "start": 2.42,
+      "end": 3.12
+    },
+    {
+      "text": "five",
+      "start": 3.24,
+      "end": 3.48
+    },
+    {
+      "text": "காலையில",
+      "start": 3.72,
+      "end": 4.16
+    },
+    {
+      "text": "ஒன்னு,",
+      "start": 4.22,
+      "end": 4.52
+    },
+    {
+      "text": "Metformin",
+      "start": 5.06,
+      "end": 5.66
+    },
+    {
+      "text": "five",
+      "start": 5.76,
+      "end": 5.9
+    },
+    {
+      "text": "hundred",
+      "start": 5.96,
+      "end": 6.36
+    },
+    {
+      "text": "night-ல",
+      "start": 6.6,
+      "end": 6.98
+    },
+    {
+      "text": "சாப்பிட்டுட்டு",
+      "start": 7.06,
+      "end": 7.6
+    },
+    {
+      "text": "அப்புறம்",
+      "start": 7.9,
+      "end": 8.14
+    },
+    {
+      "text": "ஒன்னு",
+      "start": 8.22,
+      "end": 8.38
+    },
+    {
+      "text": "எடுத்துக்கணும்.",
+      "start": 8.44,
+      "end": 8.9
+    },
+    {
+      "text": "ஒரு",
+      "start": 9.32,
+      "end": 9.46
+    },
+    {
+      "text": "மாசத்துக்கு.",
+      "start": 9.54,
+      "end": 10.14
+    },
+    {
+      "text": "அதுக்கப்புறம்",
+      "start": 10.72,
+      "end": 11.26
+    },
+    {
+      "text": "sugar",
+      "start": 11.42,
+      "end": 11.7
+    },
+    {
+      "text": "test",
+      "start": 11.78,
+      "end": 12.02
+    },
+    {
+      "text": "next",
+      "start": 12.22,
+      "end": 12.52
+    },
+    {
+      "text": "week",
+      "start": 12.58,
+      "end": 12.8
+    },
+    {
+      "text": "எடுத்துக்கணும்.",
+      "start": 12.86,
+      "end": 13.32
+    }
+  ],
+  "language": "tam",
+  "provider": "elevenlabs-cached"
 }

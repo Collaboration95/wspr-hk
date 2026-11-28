@@ -1,5 +1,6 @@
 // The lines a demoer reads aloud, per language mix. The speaker-box clips in public/demo/audio say exactly these.
-// Tamil clips are real recordings; Kannada and Hindi clips were made with ElevenLabs eleven_v3 and transcribed with Scribe v2.
+// All clips were made with ElevenLabs eleven_v3 (female doctor voices; Tamil: Meera for Dr. Priya, Mangai for Lakshmi)
+// and transcribed with Scribe v2 into scripts/fixtures/transcripts.
 
 export type ScriptLang = 'ta' | 'hi' | 'kn';
 

@@ -45,7 +45,7 @@ Read the line on the card into your own mic. If you have no mic, or don't speak 
 
 ![Patient 9 PM check-in logging Metformin taken with a dizziness flag shown on the doctor Follow-ups tab](assets/readme/demo-checkin-flag.png)
 
-The same flow runs in **हिन्दी + English** (Sharma ji) and **ಕನ್ನಡ + English** (Manjunath). The Tamil clips are real recordings; the Hindi and Kannada clips were generated with ElevenLabs `eleven_v3` voices and transcribed with Scribe.
+The same flow runs in **हिन्दी + English** (Sharma ji) and **ಕನ್ನಡ + English** (Manjunath). All demo clips were generated with ElevenLabs `eleven_v3` voices and transcribed with Scribe.
 
 ---
 
