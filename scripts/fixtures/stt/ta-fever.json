@@ -1,0 +1,121 @@
+{
+  "id": "ta-fever",
+  "lang": "ta",
+  "voiceId": "gCr8TeSJgJaeaIoV4RWH",
+  "script": "காய்ச்சல் இருந்தா Paracetamol six fifty மூணு வேளை, மூணு நாள். Cetirizine ten ராத்திரி ஒண்ணு, அஞ்சு நாள். தண்ணி நிறைய குடிங்க.",
+  "expected": {
+    "medicines": [
+      {
+        "name": "Paracetamol",
+        "strength": "650",
+        "times": [
+          "morning",
+          "afternoon",
+          "night"
+        ],
+        "days": 3
+      },
+      {
+        "name": "Cetirizine",
+        "strength": "10",
+        "times": [
+          "night"
+        ],
+        "days": 5
+      }
+    ]
+  },
+  "text": "காச்சல் இருந்தா பாராசிட்டமால் six fifty மூணு வேளை மூணு நாள். செட்டிரிசின் ten ராத்திரி ஒண்ணு அஞ்சு நாள். தண்ணி நிறைய குடிங்க.",
+  "words": [
+    {
+      "text": "காச்சல்",
+      "start": 0.06,
+      "end": 0.42
+    },
+    {
+      "text": "இருந்தா",
+      "start": 0.46,
+      "end": 0.82
+    },
+    {
+      "text": "பாராசிட்டமால்",
+      "start": 0.98,
+      "end": 1.78
+    },
+    {
+      "text": "six",
+      "start": 1.96,
+      "end": 2.16
+    },
+    {
+      "text": "fifty",
+      "start": 2.2,
+      "end": 2.52
+    },
+    {
+      "text": "மூணு",
+      "start": 2.7,
+      "end": 2.9
+    },
+    {
+      "text": "வேளை",
+      "start": 2.96,
+      "end": 3.22
+    },
+    {
+      "text": "மூணு",
+      "start": 3.44,
+      "end": 3.62
+    },
+    {
+      "text": "நாள்.",
+      "start": 3.68,
+      "end": 3.88
+    },
+    {
+      "text": "செட்டிரிசின்",
+      "start": 4.54,
+      "end": 5.16
+    },
+    {
+      "text": "ten",
+      "start": 5.46,
+      "end": 5.64
+    },
+    {
+      "text": "ராத்திரி",
+      "start": 5.74,
+      "end": 6.08
+    },
+    {
+      "text": "ஒண்ணு",
+      "start": 6.14,
+      "end": 6.42
+    },
+    {
+      "text": "அஞ்சு",
+      "start": 6.74,
+      "end": 6.92
+    },
+    {
+      "text": "நாள்.",
+      "start": 7.0,
+      "end": 7.2
+    },
+    {
+      "text": "தண்ணி",
+      "start": 7.76,
+      "end": 8.119
+    },
+    {
+      "text": "நிறைய",
+      "start": 8.28,
+      "end": 8.58
+    },
+    {
+      "text": "குடிங்க.",
+      "start": 8.62,
+      "end": 8.94
+    }
+  ]
+}

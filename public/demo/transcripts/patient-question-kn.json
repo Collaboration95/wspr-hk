@@ -1,0 +1,32 @@
+{
+  "text": "Night ಮಾತ್ರ ಊಟಕ್ಕೆ ಮುಂಚೆನಾ ನಂತರನಾ?",
+  "words": [
+    {
+      "text": "Night",
+      "start": 0.08,
+      "end": 0.34
+    },
+    {
+      "text": "ಮಾತ್ರ",
+      "start": 0.42,
+      "end": 0.72
+    },
+    {
+      "text": "ಊಟಕ್ಕೆ",
+      "start": 1.08,
+      "end": 1.56
+    },
+    {
+      "text": "ಮುಂಚೆನಾ",
+      "start": 1.62,
+      "end": 2.1
+    },
+    {
+      "text": "ನಂತರನಾ?",
+      "start": 2.42,
+      "end": 2.92
+    }
+  ],
+  "language": "kan",
+  "provider": "elevenlabs-cached"
+}

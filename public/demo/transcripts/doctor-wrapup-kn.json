@@ -1,0 +1,117 @@
+{
+  "text": "ಸರಿ ಸರ್, ಈ BP tablet telmisartan forty ಬೆಳಿಗ್ಗೆ ಒಂದು, atorvastatin ten night ಊಟದ ನಂತರ ಒಂದು, ಒಂದು ತಿಂಗಳು. Lipid test next week ಮಾಡ್ಸಿ.",
+  "words": [
+    {
+      "text": "ಸರಿ",
+      "start": 0.06,
+      "end": 0.24
+    },
+    {
+      "text": "ಸರ್,",
+      "start": 0.32,
+      "end": 0.5
+    },
+    {
+      "text": "ಈ",
+      "start": 0.64,
+      "end": 0.72
+    },
+    {
+      "text": "BP",
+      "start": 0.82,
+      "end": 1.12
+    },
+    {
+      "text": "tablet",
+      "start": 1.2,
+      "end": 1.64
+    },
+    {
+      "text": "telmisartan",
+      "start": 1.9,
+      "end": 2.74
+    },
+    {
+      "text": "forty",
+      "start": 2.94,
+      "end": 3.38
+    },
+    {
+      "text": "ಬೆಳಿಗ್ಗೆ",
+      "start": 3.58,
+      "end": 3.96
+    },
+    {
+      "text": "ಒಂದು,",
+      "start": 4.019,
+      "end": 4.34
+    },
+    {
+      "text": "atorvastatin",
+      "start": 5.08,
+      "end": 6.02
+    },
+    {
+      "text": "ten",
+      "start": 6.22,
+      "end": 6.48
+    },
+    {
+      "text": "night",
+      "start": 6.78,
+      "end": 7.06
+    },
+    {
+      "text": "ಊಟದ",
+      "start": 7.18,
+      "end": 7.44
+    },
+    {
+      "text": "ನಂತರ",
+      "start": 7.56,
+      "end": 7.92
+    },
+    {
+      "text": "ಒಂದು,",
+      "start": 8.0,
+      "end": 8.32
+    },
+    {
+      "text": "ಒಂದು",
+      "start": 8.9,
+      "end": 9.1
+    },
+    {
+      "text": "ತಿಂಗಳು.",
+      "start": 9.18,
+      "end": 9.54
+    },
+    {
+      "text": "Lipid",
+      "start": 10.14,
+      "end": 10.44
+    },
+    {
+      "text": "test",
+      "start": 10.52,
+      "end": 10.8
+    },
+    {
+      "text": "next",
+      "start": 11.02,
+      "end": 11.3
+    },
+    {
+      "text": "week",
+      "start": 11.36,
+      "end": 11.52
+    },
+    {
+      "text": "ಮಾಡ್ಸಿ.",
+      "start": 11.58,
+      "end": 11.94
+    }
+  ],
+  "language": "kan",
+  "provider": "elevenlabs-cached"
+}
