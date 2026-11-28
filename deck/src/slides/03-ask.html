@@ -2,37 +2,35 @@
   <div class="left">
     <h2 data-enter>She asks by voice. The answer is <span class="sw lt">the doctor’s own voice.</span></h2>
     <div class="ask">
-      <div class="q card" data-enter style="--t:.15"><span class="who">Lakshmi holds the mic and asks</span><span class="ta">“Night tablet சாப்பாட்டுக்கு முன்னாடியா, பின்னாடியா?”</span></div>
-      <div class="a vb" data-enter style="--t:.35"><span class="who">Sollu plays back</span><span>A 4-second clip of Dr. Priya saying <span class="ta">“Metformin 500 night-ல சாப்பாட்டுக்கு அப்புறம்”</span>, cut from the visit recording by word timestamps.</span></div>
-      <p class="rule" data-enter style="--t:.5">No text-to-speech and nothing invented. Off-plan questions get “call the clinic”. Red flags get 108.</p>
+      <div class="q card" data-enter style="--t:.15"><span class="who">Lakshmi asks</span><span class="ta">“Night tablet சாப்பாட்டுக்கு முன்னாடியா இல்லை அப்புறமா?”</span></div>
+      <div class="a vb" data-enter style="--t:.35"><span class="who">Sollu plays</span><span>Dr. Priya’s own 4-second clip, cut from the visit by word timestamps.</span></div>
+      <p class="rule" data-enter style="--t:.5">No text-to-speech. Only confirmed answers; else “call the clinic”. Red flags: 108.</p>
     </div>
     <div class="why">
-      <h3 data-enter style="--t:.55">Why voice</h3>
       <div class="cols">
-        <div class="ghost" data-enter style="--t:.6"><b>The doctor already speaks the plan.</b><span>There is no time to type in a 2-minute visit.</span></div>
-        <div class="ghost" data-enter style="--t:.68"><b>Many patients can’t read the slip.</b><span>Not English, and often not any script.</span></div>
-        <div class="ghost" data-enter style="--t:.76"><b>Her own doctor’s words.</b><span>The mixed speech keeps the meaning, tone and trust.</span></div>
+        <div class="ghost" data-enter style="--t:.6"><b>No time to type</b><span>in a 2-minute visit.</span></div>
+        <div class="ghost" data-enter style="--t:.68"><b>Many can’t read</b><span>the slip.</span></div>
+        <div class="ghost" data-enter style="--t:.76"><b>Her doctor’s voice</b><span>carries the trust.</span></div>
       </div>
     </div>
   </div>
   <div class="phone app wiggle" style="--r:3deg;--t:.2"><img src="../assets/shots/ask.png" alt="Patient's phone: her voice question and the doctor's clip as the answer"></div>
-  <aside class="notes"><b>Say</b>At home, Lakshmi doesn’t type. She holds the mic and asks, in her words: before food or after? The answer is not a robot voice. It is the doctor’s own four-second clip, cut from the visit recording using word timestamps. Sollu never invents an answer: anything off the plan gets “call the clinic”, and red flags get 108. Voice is the right interface here because the doctor already speaks the plan, many patients can’t read the slip, and the doctor’s own words carry trust.<b>Do</b>On the patient phone: hold the mic, ask, play the clip.</aside>
+  <aside class="notes"><b>Say</b>At home, Lakshmi doesn’t type. She holds the mic and asks: is the night tablet before food or after? The answer is not a robot voice. It is Dr. Priya’s own four-second clip, cut from the visit recording by word timestamps. Sollu answers only from fields the doctor confirmed; anything else gets “call the clinic”, and red flags get 108. Voice fits because there is no time to type in a two-minute visit, many patients can’t read the slip, and their own doctor’s voice carries the trust.<b>Do</b>Read the patient’s question card into the mic (or “▶ Play the clip”), then play the answer clip.</aside>
 </section>
 
 <style>
 #s3{--field:var(--f3);color:var(--on);display:grid;grid-template-columns:1fr 360px;gap:70px;align-items:center}
 #s3 h2{font-size:80px}
 #s3 .ask{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:40px}
-#s3 .q,#s3 .a{padding:24px 30px;display:flex;flex-direction:column;gap:10px;font-size:29px;line-height:1.38}
+#s3 .q,#s3 .a{padding:24px 30px;display:flex;flex-direction:column;gap:10px;font-size:30px;line-height:1.38}
 #s3 .q{background:linear-gradient(180deg,#FCE7BF,#F9DDA8);border-radius:30px 30px 8px 30px}
 #s3 .who{font:600 22px/1 var(--m);letter-spacing:.02em;color:var(--ink-2)}
 #s3 .a .who{color:var(--voice-ink)}
 #s3 .rule{grid-column:1/-1;font-size:30px;color:var(--on)}
 #s3 .why{margin-top:40px}
-#s3 h3{font-size:50px}
-#s3 .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:18px}
+#s3 .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
 #s3 .cols .ghost{padding:22px 26px;display:flex;flex-direction:column;gap:8px}
-#s3 .cols b{font-size:28px;line-height:1.2}
-#s3 .cols span{font-size:25px;line-height:1.32;color:var(--on-2)}
+#s3 .cols b{font-size:30px;line-height:1.2}
+#s3 .cols span{font-size:27px;line-height:1.32;color:var(--on-2)}
 #s3 .phone.app{--w:360px}
 </style>
