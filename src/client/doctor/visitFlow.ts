@@ -6,7 +6,7 @@ import { parseVisit } from '../components/brainBridge';
 import { clipId, patientFor } from '../components/demoData';
 import { setLevel } from '../components/levelBus';
 import { captureClip, captureMic, type CaptureHandle } from '../components/voiceBridge';
-import { currentEpoch, useStore, type Source } from '../store';
+import { currentEpoch, useStore, type FixMode, type Source } from '../store';
 
 let cap: CaptureHandle | null = null;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -40,15 +40,15 @@ export async function startVisit(source: Source) {
     useStore.getState().cancelVisit();
     return;
   }
-  await think(utt, source === 'clip' ? id : undefined, e);
+  await think(utt, e);
 }
 
-async function think(utt: Utterance, id: string | undefined, e: number) {
+async function think(utt: Utterance, e: number) {
   const s = useStore.getState();
   s.setVisit(utt);
   s.setWords(utt.words);
   s.setPhase('parsing');
-  const [plan] = await Promise.all([parseVisit(utt, id), wait(1300)]);
+  const [plan] = await Promise.all([parseVisit(utt, s.lang), wait(1300)]);
   if (e !== currentEpoch() || useStore.getState().phase !== 'parsing') return;
   useStore.getState().setPlan(plan);
   useStore.getState().setPhase('review');
@@ -65,28 +65,33 @@ export function discardVisit() {
   useStore.getState().cancelVisit();
 }
 
-// ---------------------------------------------------------------- ● Fix (hold and say it)
+// ---------------------------------------------------------------- ● Fix / + say a medicine (hold and say it)
 
 let fixCap: CaptureHandle | null = null;
 
-export function startFix() {
+/** Hold ● Fix ("Metformin twice a day") or "+ say a medicine" ("Pantoprazole forty morning"). */
+export function startFix(mode: FixMode = 'fix') {
   if (fixCap) return;
   stopAll();
   const st = useStore.getState();
-  st.setFixing(true);
+  st.setFixing(mode);
+  st.setDoctorError(null);
   const mine = (fixCap = captureMic({
     lang: st.lang,
     onLevel: (l) => setLevel('doctor', l),
     onError: (m) => useStore.getState().setDoctorError(m),
   }));
   const e = currentEpoch();
-  mine.done.then((utt) => {
+  mine.done.then(async (utt) => {
     if (fixCap !== mine) return setLevel('doctor', 0); // cancelled (or replaced) already
     fixCap = null;
     setLevel('doctor', 0);
     if (e !== currentEpoch()) return;
-    useStore.getState().setFixing(false);
-    if (utt?.text) applyFix(utt.text);
+    useStore.getState().setFixing(null);
+    if (!utt?.text) return;
+    const plan = useStore.getState().plan;
+    if (mode === 'add' || !plan?.medicines.length) await addFromSpeech(utt, e);
+    else applyFix(utt.text);
   });
 }
 
@@ -94,7 +99,14 @@ export const endFix = () => fixCap?.stop();
 export function cancelFix() {
   fixCap?.cancel();
   fixCap = null;
-  useStore.getState().setFixing(false);
+  useStore.getState().setFixing(null);
+}
+
+async function addFromSpeech(utt: Utterance, e: number) {
+  const more = await parseVisit(utt, useStore.getState().lang);
+  if (e !== currentEpoch() || useStore.getState().phase !== 'review') return;
+  if (!more.medicines.length) return useStore.getState().setDoctorError('No medicine heard · try again');
+  useStore.getState().addMedicines(more);
 }
 
 function applyFix(said: string) {

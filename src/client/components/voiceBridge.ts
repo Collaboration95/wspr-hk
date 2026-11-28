@@ -1,19 +1,20 @@
 // The UI's only door into the voice pipeline (src/client/voice, owned by the voice agent).
 //
-//  captureClip(id)  speaker box → virtual mic: voice simulateSpeech() plays public/demo/audio/<id>.m4a
-//                   out loud and through the same recorder/STT path as the mic (cached transcript
-//                   without a key). If that fails (e.g. a clip with no audio yet), a local stand-in
-//                   streams the cached/mock transcript on its own clock so the demo never stalls.
+//  captureClip(id)  "▶ Play the clip" → virtual mic: voice simulateSpeech() plays public/demo/audio/<id>.(m4a|mp3)
+//                   through the same recorder/STT path as the mic (cached transcript without a key).
+//                   If that fails, a local stand-in streams the cached transcript on its own clock
+//                   (or, if even that file fails to load, the scripted line) so the demo never stalls.
 //  captureMic()     the real mic: voice recordFromMic() (live level, interim text, final words + audio).
 //
 // Set window.__SOLLU_SILENT__ = true (automated tests) to keep demo clips off the speakers.
 import type { DemoLang, Utterance, Word } from '../../shared/types';
 import { recordFromMic, simulateSpeech } from '../voice';
 import type { RecordingResult, SttLang } from '../voice';
-import { mockUtterance } from './demoData';
+import { scriptFor, scriptedUtterance } from './demoData';
 
 const silent = () => !!(window as unknown as { __SOLLU_SILENT__?: boolean }).__SOLLU_SILENT__;
-const sttLang = (l: DemoLang): SttLang => l;
+/** The switcher's language → the Scribe code sent as /api/stt?lang= (ta → tam, hi → hin, kn → kan). */
+export const sttLang = (l: DemoLang): SttLang => (l === 'auto' ? 'auto' : scriptFor(l).sttLang);
 
 export interface CaptureOpts {
   /** The page's picker value, used as the STT language hint. */
@@ -60,7 +61,7 @@ async function cachedTranscript(id: string): Promise<Utterance | null> {
   } catch {
     /* not there yet */
   }
-  return mockUtterance(id);
+  return scriptedUtterance(id);
 }
 
 async function findAudio(id: string): Promise<string | null> {
@@ -230,6 +231,8 @@ export function captureMic(opts: CaptureOpts): CaptureHandle {
   const released = new Promise<void>((r) => (release = r));
   const rec = recordFromMic({
     lang: sttLang(opts.lang),
+    // Browser speech recognition (the no-key fallback) in the same language: ta-IN / hi-IN / kn-IN.
+    recognitionLang: opts.lang === 'auto' ? undefined : `${scriptFor(opts.lang).lang}-IN`,
     onLevel: opts.onLevel,
     onInterim: (text) => opts.onWords?.(splitWords(text)),
   });
@@ -243,7 +246,12 @@ export function captureMic(opts: CaptureOpts): CaptureHandle {
     await released; // until the UI calls stop() or cancel()
     if (ended === 'cancel') return null;
     try {
-      return fromRecording(await rec.stop());
+      const r = await rec.stop();
+      if (!r.text.trim()) {
+        opts.onError?.('Nothing heard · try again');
+        return null;
+      }
+      return fromRecording(r);
     } catch (e) {
       opts.onError?.(e instanceof Error ? e.message : 'Could not transcribe');
       return null;

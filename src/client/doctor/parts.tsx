@@ -1,7 +1,8 @@
 // Shared doctor-phone chrome: visit header, tab bar, small screen header.
 import type { ReactNode } from 'react';
 import { Mascot } from '../components/Mascot';
-import { DOCTOR, type DemoPatient } from '../components/demoData';
+import type { DemoLang } from '../../shared/types';
+import { DOCTOR, scriptFor, type DemoPatient } from '../components/demoData';
 import { useStore } from '../store';
 
 export function VisitHeader({ patient, sub, right, onBack }: { patient: DemoPatient; sub: string; right?: ReactNode; onBack?: () => void }) {
@@ -54,4 +55,5 @@ export function TopBar({ children }: { children?: ReactNode }) {
   );
 }
 
-export const LANG_LABEL = { auto: 'Auto', ta: 'தமிழ் + English', kn: 'ಕನ್ನಡ + English' } as const;
+/** "தமிழ் + English" etc., from the demo scripts. */
+export const langLabel = (lang: DemoLang) => scriptFor(lang).label;

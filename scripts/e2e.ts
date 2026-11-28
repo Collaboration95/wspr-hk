@@ -12,6 +12,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
+import { DEMO_SCRIPTS } from '../src/shared/demoScripts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS_DIR = path.join(ROOT, 'e2e-shots');
@@ -119,6 +120,233 @@ async function snap(page: Page, name: string): Promise<string> {
   return out;
 }
 
+// Mandatory silent init script before ANY page script runs (a raw JS string so tsx's __name never leaks in):
+// __SOLLU_SILENT__, muted media play, no-op speechSynthesis, AudioContext destination at gain 0.
+const SILENT_INIT = `(() => {
+        window.__SOLLU_SILENT__ = true;
+
+        const origPlay = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function (...args) {
+          try {
+            this.muted = true;
+            this.volume = 0;
+          } catch {}
+          return origPlay.apply(this, args);
+        };
+
+        try {
+          if ('speechSynthesis' in window && window.speechSynthesis) {
+            Object.defineProperty(window.speechSynthesis, 'speak', {
+              configurable: true,
+              writable: true,
+              value: () => {},
+            });
+          }
+        } catch {}
+
+        try {
+          const origConnect = AudioNode.prototype.connect;
+          const zeroSinks = new WeakMap();
+          AudioNode.prototype.connect = function (dest, ...rest) {
+            if (typeof AudioDestinationNode !== 'undefined' && dest instanceof AudioDestinationNode) {
+              const ctx = this.context;
+              let sink = zeroSinks.get(ctx);
+              if (!sink) {
+                sink = ctx.createGain();
+                sink.gain.value = 0;
+                origConnect.call(sink, dest);
+                zeroSinks.set(ctx, sink);
+              }
+              if (this !== sink) {
+                return origConnect.call(this, sink, ...rest);
+              }
+            }
+            return origConnect.call(this, dest, ...rest);
+          };
+        } catch {}
+      })();`;
+
+interface LangCase {
+  lang: 'hi' | 'kn';
+  patient: string;
+  meds: [string, string]; // [morning, night]
+  problem: RegExp;
+  takenQ: string;
+}
+
+const OTHER_LANGS: LangCase[] = [
+  { lang: 'hi', patient: 'Sharma ji', meds: ['Amlodipine', 'Metformin'], problem: /चक्कर/, takenQ: 'Tablet ले ली?' },
+  { lang: 'kn', patient: 'Manjunath', meds: ['Telmisartan', 'Atorvastatin'], problem: /ಸುತ್ತು/, takenQ: 'ಮಾತ್ರೆ ತಗೊಂಡ್ರಾ?' },
+];
+
+/** Doctor clip → review → send → patient question clip → reply clip → logged + doctor flag, in one language. */
+async function runClipFlow(page: Page, c: LangCase): Promise<void> {
+  log(`Clip flow (${c.lang}): switching language...`);
+  await page.getByTestId(`lang-${c.lang}`).click();
+  const card = page.getByTestId('script-doctor');
+  await page.waitForFunction((l) => document.querySelector(`[data-testid="script-doctor"] [lang="${l}"][data-testid="script-line"]`) !== null, c.lang);
+  assert.match((await page.getByTestId('today-active-patient').textContent()) ?? '', new RegExp(c.patient), `Today should show ${c.patient}`);
+  assert.equal(await page.getByTestId('msg-plan-slip').count(), 0, 'Switching language should start a fresh demo');
+  await snap(page, `10-${c.lang}-initial.png`);
+
+  await card.getByTestId('speaker-doctor-play').click();
+  await page.getByTestId('doctor-listening-sheet').waitFor({ state: 'visible', timeout: 10_000 });
+  await page.waitForFunction(() => ((document.querySelector('[data-testid="doctor-transcript"]')?.textContent ?? '').trim().length >= 12), undefined, { timeout: 25_000 });
+  await page.getByTestId('doctor-review').waitFor({ state: 'visible', timeout: 45_000 });
+  const reviewText = (await page.getByTestId('doctor-review').textContent()) ?? '';
+  for (const m of c.meds) assert.match(reviewText, new RegExp(m, 'i'), `(${c.lang}) review should show ${m}, got "${reviewText.slice(0, 160)}"`);
+
+  // The doctor taps ☾ on the night medicine if the brain didn't catch "night" (a normal review fix).
+  const night = page.getByTestId('med-card').filter({ hasText: new RegExp(c.meds[1], 'i') }).first();
+  const nightBtn = night.locator('button[aria-label="night"]');
+  if (!((await nightBtn.getAttribute('class')) ?? '').includes('on')) {
+    log(`(${c.lang}) brain missed the night timing for ${c.meds[1]}; tapping ☾`);
+    await nightBtn.click();
+  }
+  await snap(page, `11-${c.lang}-review.png`);
+  const send = page.getByTestId('doctor-send');
+  assert.equal(await send.isDisabled(), false, `(${c.lang}) Send should be enabled`);
+  await send.click();
+
+  const slip = page.getByTestId('msg-plan-slip');
+  await slip.waitFor({ state: 'visible', timeout: 10_000 });
+  for (const m of c.meds) assert.match((await slip.textContent()) ?? '', new RegExp(m, 'i'), `(${c.lang}) slip should list ${m}`);
+
+  await page.waitForFunction(() => {
+    const b = document.querySelector('[data-testid="speaker-patient-question"]') as HTMLButtonElement | null;
+    return !!b && !b.disabled;
+  }, undefined, { timeout: 10_000 });
+  await page.getByTestId('speaker-patient-question').click();
+  const answer = page.getByTestId('msg-answer').last();
+  await answer.waitFor({ state: 'visible', timeout: 30_000 });
+  log(`(${c.lang}) answer bubble tone: ${await answer.getAttribute('data-tone')}`);
+
+  const replyLink = page.getByTestId('speaker-patient-reply');
+  await replyLink.waitFor({ state: 'visible', timeout: 5_000 });
+  await page.waitForFunction(() => {
+    const b = document.querySelector('[data-testid="speaker-patient-reply"]') as HTMLButtonElement | null;
+    return !!b && !b.disabled;
+  }, undefined, { timeout: 10_000 });
+  await replyLink.click();
+  const reminder = page.getByTestId('msg-reminder').last();
+  await reminder.waitFor({ state: 'visible', timeout: 10_000 });
+  assert.match((await reminder.textContent()) ?? '', new RegExp(c.takenQ.replace('?', '\\?')), `(${c.lang}) check-in should ask "${c.takenQ}"`);
+
+  const logged = page.getByTestId('msg-logged').last();
+  await logged.waitFor({ state: 'visible', timeout: 30_000 });
+  const loggedText = (await logged.textContent()) ?? '';
+  assert.match(loggedText, new RegExp(c.meds[1], 'i'), `(${c.lang}) logged bubble should confirm ${c.meds[1]}, got "${loggedText}"`);
+  assert.match(loggedText, c.problem, `(${c.lang}) logged bubble should include the problem words, got "${loggedText}"`);
+
+  const flag = page.getByTestId('doctor-followups').getByTestId('flag-card').first();
+  await flag.waitFor({ state: 'visible', timeout: 10_000 });
+  const flagText = (await flag.textContent()) ?? '';
+  assert.match(flagText, new RegExp(c.patient), `(${c.lang}) flag should name ${c.patient}, got "${flagText}"`);
+  assert.match(flagText, c.problem, `(${c.lang}) flag should quote the patient's words, got "${flagText}"`);
+  assert.match(flagText, /dizz/i, `(${c.lang}) flag should gloss dizzy, got "${flagText}"`);
+  await snap(page, `12-${c.lang}-flag.png`);
+  log(`Clip flow (${c.lang}) passed.`);
+}
+
+/** A stand-in for the browser's SpeechRecognition: says window.__SR_TEXT once per start(). */
+const FAKE_SPEECH = `(() => {
+  class FakeSR {
+    constructor() { this.lang = ''; this.continuous = false; this.interimResults = false; }
+    start() {
+      window.__srLangs = (window.__srLangs || []).concat(this.lang);
+      const text = window.__SR_TEXT || '';
+      setTimeout(() => {
+        if (!text || !this.onresult) return;
+        const alt = [{ transcript: text }];
+        alt.isFinal = true;
+        this.onresult({ resultIndex: 0, results: [alt] });
+      }, 300);
+    }
+    stop() { setTimeout(() => this.onend && this.onend(), 10); }
+    abort() {}
+  }
+  window.SpeechRecognition = FakeSR;
+  window.webkitSpeechRecognition = FakeSR;
+})();`;
+
+/** ● Start visit on the real (fake-device) mic, then ✓ after a moment. */
+async function speakVisit(page: Page, lang: 'ta' | 'hi' | 'kn', said: string): Promise<void> {
+  await page.getByTestId(`lang-${lang}`).click();
+  await page.evaluate((t) => ((window as unknown as { __SR_TEXT: string }).__SR_TEXT = t), said);
+  await page.getByTestId('start-visit').click();
+  await page.getByTestId('doctor-listening-sheet').waitFor({ state: 'visible', timeout: 10_000 });
+  await page.waitForTimeout(1_200);
+  await page.getByTestId('doctor-listening-sheet').locator('button[aria-label="Done"]').click();
+}
+
+async function runMicChecks(browser: Browser, baseUrl: string, externalApiHits: string[], pageErrors: string[]): Promise<void> {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, permissions: ['microphone'] });
+  await context.addInitScript({ content: SILENT_INIT });
+  await context.addInitScript({ content: FAKE_SPEECH });
+  const page = await context.newPage();
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  const sttLangs: string[] = [];
+  page.on('request', (req) => {
+    const url = req.url();
+    if (url.includes('api.elevenlabs.io') || url.includes('api.openai.com')) externalApiHits.push(url);
+    if (url.includes('/api/stt')) sttLangs.push(new URL(url).searchParams.get('lang') ?? '');
+  });
+  const srLangs = () => page.evaluate(() => (window as unknown as { __srLangs?: string[] }).__srLangs ?? []);
+  const parseBodies: { lang?: string }[] = [];
+  page.on('request', (req) => {
+    if (req.url().includes('/api/parse')) parseBodies.push(JSON.parse(req.postData() ?? '{}'));
+  });
+
+  try {
+    await page.goto(baseUrl, { waitUntil: 'networkidle' });
+
+    // (a) Hindi with a key: /api/stt answers like Scribe would (stubbed here; no real call).
+    log('Mic (hi): stubbed Scribe response...');
+    const hi = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/demo/transcripts/doctor-wrapup-hi.json'), 'utf8'));
+    await page.route('**/api/stt**', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: hi.text, words: hi.words, language: 'hin', provider: 'elevenlabs' }) }),
+    );
+    await speakVisit(page, 'hi', '');
+    await page.getByTestId('doctor-review').waitFor({ state: 'visible', timeout: 20_000 });
+    const hiReview = (await page.getByTestId('doctor-review').textContent()) ?? '';
+    assert.match(hiReview, /Amlodipine/i, `(mic hi) review should show Amlodipine, got "${hiReview.slice(0, 160)}"`);
+    assert.equal(sttLangs[sttLangs.length - 1], 'hin', `(mic hi) /api/stt should get lang=hin, got ${sttLangs.join(',')}`);
+    assert.equal((await srLangs()).at(-1), 'hi-IN', '(mic hi) browser speech should run in hi-IN');
+    assert.equal(parseBodies.at(-1)?.lang, 'hi', '(mic hi) /api/parse should get lang=hi');
+    await snap(page, '20-mic-hi-review.png');
+    await page.unroute('**/api/stt**');
+
+    // (b) Kannada with no key: the server says 501 and browser speech (kn-IN) carries the words.
+    log('Mic (kn): no key, browser speech fallback...');
+    await speakVisit(page, 'kn', DEMO_SCRIPTS.kn.doctor);
+    await page.getByTestId('doctor-review').waitFor({ state: 'visible', timeout: 20_000 });
+    const knReview = (await page.getByTestId('doctor-review').textContent()) ?? '';
+    assert.match(knReview, /Telmisartan/i, `(mic kn) review should show Telmisartan, got "${knReview.slice(0, 160)}"`);
+    assert.equal(sttLangs[sttLangs.length - 1], 'kan', `(mic kn) /api/stt should get lang=kan, got ${sttLangs.join(',')}`);
+    assert.equal((await srLangs()).at(-1), 'kn-IN', '(mic kn) browser speech should run in kn-IN');
+
+    // (c) Tamil, words but no medicine: the empty review state, never mock cards.
+    log('Mic (ta): no medicine said → empty review...');
+    await speakVisit(page, 'ta', 'சரி அம்மா, எப்படி இருக்கீங்க?');
+    await page.getByTestId('doctor-review').waitFor({ state: 'visible', timeout: 20_000 });
+    assert.equal(await page.getByTestId('med-card').count(), 0, '(mic ta) no medicine cards may be invented');
+    assert.match((await page.getByTestId('say-medicine').textContent()) ?? '', /\+ say a medicine/, '(mic ta) empty state shows "+ say a medicine"');
+    assert.equal((await srLangs()).at(-1), 'ta-IN', '(mic ta) browser speech should run in ta-IN');
+    assert.equal(await page.getByTestId('doctor-send').isDisabled(), true, '(mic ta) nothing to send');
+    await snap(page, '21-mic-ta-empty-review.png');
+
+    // (d) Nothing heard at all: back to Today with a short error, no review.
+    log('Mic (ta): silence → back to Today...');
+    await page.getByTestId('reset').click();
+    await speakVisit(page, 'ta', '');
+    await page.getByTestId('start-visit').waitFor({ state: 'visible', timeout: 20_000 });
+    assert.equal(await page.getByTestId('doctor-review').count(), 0, '(mic ta) silence must not open a review');
+    log('Mic checks passed.');
+  } finally {
+    await context.close();
+  }
+}
+
 async function run(): Promise<void> {
   fs.mkdirSync(SHOTS_DIR, { recursive: true });
   const staleFailure = path.join(SHOTS_DIR, 'failure.png');
@@ -167,51 +395,7 @@ async function run(): Promise<void> {
     // 2. Patch HTMLMediaElement.prototype.play to mute the element
     // 3. No-op speechSynthesis.speak
     // 4. Mute AudioContext destination (gain = 0) while preserving MediaStreamDestination
-    await context.addInitScript({
-      content: `(() => {
-        window.__SOLLU_SILENT__ = true;
-
-        const origPlay = HTMLMediaElement.prototype.play;
-        HTMLMediaElement.prototype.play = function (...args) {
-          try {
-            this.muted = true;
-            this.volume = 0;
-          } catch {}
-          return origPlay.apply(this, args);
-        };
-
-        try {
-          if ('speechSynthesis' in window && window.speechSynthesis) {
-            Object.defineProperty(window.speechSynthesis, 'speak', {
-              configurable: true,
-              writable: true,
-              value: () => {},
-            });
-          }
-        } catch {}
-
-        try {
-          const origConnect = AudioNode.prototype.connect;
-          const zeroSinks = new WeakMap();
-          AudioNode.prototype.connect = function (dest, ...rest) {
-            if (typeof AudioDestinationNode !== 'undefined' && dest instanceof AudioDestinationNode) {
-              const ctx = this.context;
-              let sink = zeroSinks.get(ctx);
-              if (!sink) {
-                sink = ctx.createGain();
-                sink.gain.value = 0;
-                origConnect.call(sink, dest);
-                zeroSinks.set(ctx, sink);
-              }
-              if (this !== sink) {
-                return origConnect.call(this, sink, ...rest);
-              }
-            }
-            return origConnect.call(this, dest, ...rest);
-          };
-        } catch {}
-      })();`,
-    });
+    await context.addInitScript({ content: SILENT_INIT });
 
     page = await context.newPage();
 
@@ -245,13 +429,15 @@ async function run(): Promise<void> {
     assert.equal(silentCheck.playPatched, true, 'HTMLMediaElement.prototype.play must be muted');
     assert.equal(silentCheck.ttsNoop, true, 'speechSynthesis.speak must be a no-op');
 
+    await page.getByTestId('script-doctor').waitFor({ state: 'visible', timeout: 10_000 });
+    await page.getByTestId('lang-ta').click();
     await page.getByTestId('speaker-doctor-play').waitFor({ state: 'visible', timeout: 10_000 });
     await snap(page, '01-initial.png');
 
     // =========================================================================
     // STEP 1: Doctor speaker box -> listening sheet + streaming transcript -> review -> Send
     // =========================================================================
-    log('Step 1: Clicking "Play the doctor"...');
+    log('Step 1 (ta): Clicking "▶ Play the clip" on the doctor script card...');
     await page.getByTestId('speaker-doctor-play').click();
 
     await page.getByTestId('doctor-listening-sheet').waitFor({ state: 'visible', timeout: 10_000 });
@@ -326,7 +512,7 @@ async function run(): Promise<void> {
     // =========================================================================
     // STEP 3: Patient speaker box plays question -> answer bubble with doctor clip
     // =========================================================================
-    log('Step 3: Clicking "Play the patient" (question)...');
+    log('Step 3: Clicking "▶ Play the clip" on the patient question line...');
     await page.getByTestId('speaker-patient-question').click();
 
     // Wait for answer bubble (allow ~5s clip + 6s stall watchdog + 700ms reply delay + margin).
@@ -372,7 +558,8 @@ async function run(): Promise<void> {
     await snap(page, '06-patient-checkin-9pm.png');
     log('9 PM check-in tiles visible.');
 
-    log('Clicking "Play the reply" ("taken + dizzy")...');
+    log('Clicking "▶ Play the clip" on the patient reply line ("taken + dizzy")...');
+    await page.getByTestId('speaker-patient-reply').waitFor({ state: 'visible', timeout: 5_000 });
     await page.getByTestId('speaker-patient-reply').click();
 
     // Wait for logged message on patient phone (allow ~5.5s clip + 6s stall watchdog + 700ms delay + margin).
@@ -396,6 +583,17 @@ async function run(): Promise<void> {
 
     await snap(page, '07-patient-reply-and-doctor-flag.png');
     log(`Doctor Follow-ups flag verified: "${flagText.slice(0, 100)}"`);
+
+
+    // =========================================================================
+    // STEP 5: the same clip path in Hindi and Kannada (the switcher drives persona, clips and strings)
+    // =========================================================================
+    for (const c of OTHER_LANGS) await runClipFlow(page, c);
+
+    // =========================================================================
+    // STEP 6: real mic (fake device) with a stubbed Scribe response and with browser speech only
+    // =========================================================================
+    await runMicChecks(browser, baseUrl, externalApiHits, pageErrors);
 
     assert.equal(externalApiHits.length, 0, `Unexpected external API calls: ${externalApiHits.join(', ')}`);
     assert.equal(pageErrors.length, 0, `Uncaught page errors: ${pageErrors.join(' | ')}`);

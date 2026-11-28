@@ -2,6 +2,7 @@
 import { Mascot } from '../components/Mascot';
 import { PhoneFrame } from '../components/PhoneFrame';
 import { patientFor } from '../components/demoData';
+import { strings } from '../components/i18n';
 import { fmtTime, useStore } from '../store';
 import { FollowUpsScreen } from './FollowUpsScreen';
 import { ListeningScreen } from './ListeningScreen';
@@ -10,12 +11,11 @@ import { TodayScreen } from './TodayScreen';
 
 function SentStamp() {
   const lang = useStore((s) => s.lang);
-  const kn = patientFor(lang).lang === 'kn';
   return (
     <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-cream/90 backdrop-blur-[1px]">
       <Mascot state="happy" size={84} className="anim-bob" />
       <div className="anim-stamp rounded-2xl border-[3px] border-leaf px-4 py-2 text-center text-leaf">
-        <div className="text-[20px] font-bold leading-tight">{kn ? 'ಕಳುಹಿಸಲಾಗಿದೆ' : 'அனுப்பியாச்சு'}</div>
+        <div className="text-[20px] font-bold leading-tight">{strings(patientFor(lang).lang).sent}</div>
         <div className="mono text-[11px] font-semibold uppercase tracking-[0.2em]">Sent</div>
       </div>
     </div>

@@ -23,6 +23,7 @@ export const NIGHT = 21 * 60;
 export type DoctorPhase = 'idle' | 'listening' | 'parsing' | 'review' | 'sent';
 export type DoctorTab = 'today' | 'followups';
 export type Source = 'clip' | 'mic';
+export type FixMode = 'fix' | 'add';
 
 export interface PatientRec {
   kind: 'question' | 'reply';
@@ -52,7 +53,8 @@ interface State {
   words: Word[]; // live transcript while listening
   visit: Utterance | null; // the finished recording
   plan: Plan | null;
-  fixing: boolean;
+  /** Holding ● Fix ('fix') or "+ say a medicine" ('add'). */
+  fixing: FixMode | null;
   doctorError: string | null;
 
   // patient
@@ -75,7 +77,7 @@ interface State {
   setWords(w: Word[]): void;
   setVisit(u: Utterance | null): void;
   setPlan(p: Plan | null): void;
-  setFixing(f: boolean): void;
+  setFixing(f: FixMode | null): void;
   setDoctorError(e: string | null): void;
   cancelVisit(): void;
   updateMedicine(id: string, patch: Partial<MedicineCard>): void;
@@ -87,6 +89,7 @@ interface State {
   setPatientRec(r: PatientRec | null): void;
   setPatientWords(w: Word[]): void;
   addMessage(m: Omit<ChatMessage, 'id' | 'at'> & { at?: number }): string;
+  addMedicines(plan: Plan): void;
   updateDose(id: string, patch: Partial<DoseEvent>): void;
   advanceTo(minutes: number): DoseEvent[];
   addFlag(f: Omit<Flag, 'id' | 'at' | 'seen'>): void;
@@ -101,7 +104,7 @@ const initial = () => ({
   words: [] as Word[],
   visit: null as Utterance | null,
   plan: null as Plan | null,
-  fixing: false,
+  fixing: null as FixMode | null,
   doctorError: null as string | null,
   messages: [] as ChatMessage[],
   sentPlan: null as Plan | null,
@@ -121,7 +124,7 @@ function splitCandidate(c: string): { name: string; strengthMg: number | null } 
 
 export const useStore = create<State>((set, get) => ({
   config: { stt: null, tts: null, llm: null },
-  lang: 'auto',
+  lang: 'ta',
   ...initial(),
 
   setConfig: (config) => set({ config }),
@@ -140,10 +143,26 @@ export const useStore = create<State>((set, get) => ({
   setPlan: (plan) => set({ plan }),
   setFixing: (fixing) => set({ fixing }),
   setDoctorError: (doctorError) => set({ doctorError }),
-  cancelVisit: () => set({ phase: 'idle', source: null, words: [], visit: null, plan: null, fixing: false }),
+  cancelVisit: () => set({ phase: 'idle', source: null, words: [], visit: null, plan: null, fixing: null }),
 
   updateMedicine: (id, patch) =>
     set((s) => (s.plan ? { plan: { ...s.plan, medicines: s.plan.medicines.map((m) => (m.id === id ? { ...m, ...patch } : m)) } } : s)),
+
+  /** Append cards heard by "+ say a medicine"; fills tests/review only if the plan had none. */
+  addMedicines: (more) =>
+    set((s) => {
+      if (!s.plan) return s;
+      const taken = new Set(s.plan.medicines.map((m) => m.id));
+      const fresh = more.medicines.map((m, i) => {
+        let id = m.id;
+        for (let k = i + 1; taken.has(id); k++) id = `${m.id}_${k}`;
+        taken.add(id);
+        return { ...m, id, sourceSpan: undefined };
+      });
+      const fu = s.plan.followUp;
+      const keepFu = fu.tests.length > 0 || fu.followUpInDays != null;
+      return { plan: { medicines: [...s.plan.medicines, ...fresh], followUp: keepFu ? fu : { ...more.followUp, sourceSpan: undefined } } };
+    }),
 
   pickCandidate: (id, candidate) => get().updateMedicine(id, { ...splitCandidate(candidate), status: 'confirmed', candidates: [], issues: [], matchScore: 1 }),
 
