@@ -140,7 +140,7 @@ function splitCandidate(c: string): { name: string; strengthMg: number | null } 
 export const useStore = create<State>((set, get) => ({
   config: { stt: null, llm: null, ready: false, missing: [] },
   configLoaded: false,
-  lang: 'ta',
+  lang: 'hi',
   ...initial(),
 
   setConfig: (config) => set({ config, configLoaded: true }),

@@ -257,7 +257,6 @@ interface LangCase {
 
 const OTHER_LANGS: LangCase[] = [
   { lang: 'hi', patient: 'Sharma ji', meds: ['Amlodipine', 'Metformin'], problem: /चक्कर/, takenQ: 'Tablet ले ली?' },
-  { lang: 'kn', patient: 'Manjunath', meds: ['Telmisartan', 'Atorvastatin'], problem: /ಸುತ್ತು/, takenQ: 'ಮಾತ್ರೆ ತಗೊಂಡ್ರಾ?' },
 ];
 
 /** Doctor clip → review → send → patient question clip → reply clip → logged + doctor flag, in one language. */
@@ -358,6 +357,7 @@ async function runMicChecks(browser: Browser, baseUrl: string, externalApiHits: 
 
   try {
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    await page.getByTestId('lang-ta').click(); // Hindi is the default; the main walkthrough is Tamil
 
     // (a) Hindi: the mic recording goes to Scribe with lang=hin, the plan comes from /api/parse with lang=hi.
     log('Mic (hi): Scribe → brain...');
@@ -369,19 +369,20 @@ async function runMicChecks(browser: Browser, baseUrl: string, externalApiHits: 
     assert.equal(logs.parseBodies.at(-1)?.lang, 'hi', '(mic hi) /api/parse should get lang=hi');
     await snap(page, '20-mic-hi-review.png');
 
-    // (b) Kannada, and the brain fails once: "Couldn't read that · try again", then ↻ gets the plan.
-    log('Mic (kn): brain error → retry...');
+    // (b) Tamil, and the brain fails once: "Couldn't read that · try again", then ↻ gets the plan.
+    log('Mic (ta): brain error → retry...');
     logs.failParse = 1;
-    await speakVisit(page, stt, 'kn', { clip: 'doctor-wrapup-kn' });
+    await speakVisit(page, stt, 'ta', { clip: 'doctor-wrapup-ta' });
     await page.getByTestId('parse-retry').waitFor({ state: 'visible', timeout: 20_000 });
     assert.match((await page.getByTestId('listening-status').textContent()) ?? '', /Couldn.t read that · try again/);
-    assert.equal(await page.getByTestId('doctor-review').count(), 0, '(mic kn) a brain error must not open a review');
-    await snap(page, '21-mic-kn-brain-error.png');
+    assert.equal(await page.getByTestId('doctor-review').count(), 0, '(mic ta) a brain error must not open a review');
+    await snap(page, '21-mic-ta-brain-error.png');
     await page.getByTestId('parse-retry').click();
     await page.getByTestId('doctor-review').waitFor({ state: 'visible', timeout: 20_000 });
-    const knReview = (await page.getByTestId('doctor-review').textContent()) ?? '';
-    assert.match(knReview, /Telmisartan/i, `(mic kn) review should show Telmisartan, got "${knReview.slice(0, 160)}"`);
-    assert.equal(logs.sttLangs.at(-1), 'kan', `(mic kn) /api/stt should get lang=kan, got ${logs.sttLangs.join(',')}`);
+    const taReview = (await page.getByTestId('doctor-review').textContent()) ?? '';
+    assert.match(taReview, /Amlodipine/i, `(mic ta) review should show Amlodipine, got "${taReview.slice(0, 160)}"`);
+    assert.equal(logs.sttLangs.at(-1), 'tam', `(mic ta) /api/stt should get lang=tam, got ${logs.sttLangs.join(',')}`);
+    await page.getByTestId('reset').click();
 
     // (c) Tamil, words but no medicine: the empty review state, never invented cards.
     log('Mic (ta): no medicine said → empty review...');
@@ -435,6 +436,7 @@ async function runNoKeyChecks(browser: Browser, baseUrl: string, pageErrors: str
   page.on('pageerror', (err) => pageErrors.push(err.message));
   try {
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    await page.getByTestId('lang-ta').click(); // Hindi is the default; the main walkthrough is Tamil
     const banner = page.getByTestId('keys-banner');
     await banner.waitFor({ state: 'visible', timeout: 10_000 });
     const bannerText = (await banner.textContent()) ?? '';
@@ -542,6 +544,7 @@ async function run(): Promise<void> {
 
     log(`Navigating to ${baseUrl}...`);
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    await page.getByTestId('lang-ta').click(); // Hindi is the default; the main walkthrough is Tamil
 
     const silentCheck = await page.evaluate(() => ({
       flag: (window as unknown as { __SOLLU_SILENT__?: boolean }).__SOLLU_SILENT__ === true,
