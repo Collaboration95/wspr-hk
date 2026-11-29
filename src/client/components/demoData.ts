@@ -4,7 +4,8 @@ import type { DemoLang, Utterance, Word } from '../../shared/types';
 import { DEMO_SCRIPTS, type DemoScript, type ScriptLang } from '../../shared/demoScripts';
 
 export type PatientLang = ScriptLang;
-export const SCRIPT_LANGS: ScriptLang[] = ['ta', 'hi', 'kn'];
+// Shown in the switcher and the doctor's list: Hindi (default) and Tamil. Kannada stays in the data, unlisted.
+export const SCRIPT_LANGS: ScriptLang[] = ['hi', 'ta'];
 
 export interface DemoPatient {
   id: string;
