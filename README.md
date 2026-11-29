@@ -11,15 +11,11 @@
 
 **Live:** https://18-138-63-240.sslip.io (desktop Chrome; allow the mic, or click ▶ Play the clip)
 
+**Slides:** [PDF](deck/sollu-deck.pdf) · [HTML](https://htmlpreview.github.io/?https://github.com/Collaboration95/wspr-hk/blob/main/deck/index.html)
+
 In an Indian clinic the doctor explains the prescription out loud in a two-minute visit, in Hindi or Tamil mixed with English: *"Amlodipine five सुबह एक, Metformin five hundred रात को खाने के बाद…"*. The patient goes home with a slip they often can't read, and guesses.
 
 With Sollu the doctor just talks. Sollu turns the speech into a plan the doctor checks with a few taps. The patient gets it as a chat in the **doctor's own voice**, asks questions by voice, and gets a voice check-in at tablet time. A problem like dizziness is flagged to the doctor. *Sollu* means "say it" in Tamil.
-
-## Slides
-
-**Pitch deck (8 slides):** [`deck/sollu-deck.pdf`](deck/sollu-deck.pdf)
-
-![The slides](deck/sheet.png)
 
 ---
 
