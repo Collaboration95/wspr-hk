@@ -9,7 +9,7 @@
 
 **Our entry for Build for Bharat by Wispr Flow × Scaler** (*India Runs on Voice*, healthcare).
 
-**Live:** https://18-138-63-240.sslip.io (desktop Chrome; allow the mic, or click ▶ Play the clip)
+**Live:** https://sollu.18-139-127-128.sslip.io/ (desktop Chrome; allow the mic, or click ▶ Play the clip)
 
 **Slides:** [PDF](deck/sollu-deck.pdf) · [HTML](https://htmlpreview.github.io/?https://github.com/Collaboration95/wspr-hk/blob/main/deck/index.html)
 
